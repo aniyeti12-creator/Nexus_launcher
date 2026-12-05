@@ -178,23 +178,21 @@
         <strong id="playingTitle">NEXUS PLAYER</strong>
         <button id="closeGame" type="button">✕ CERRAR JUEGO</button>
       </div>
-      <iframe id="gameFrame" title="Juego" sandbox="allow-scripts allow-pointer-lock allow-forms" allow="fullscreen"></iframe>
+      <iframe id="gameFrame" title="Juego" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms" allow="fullscreen; camera; microphone; gamepad"></iframe>
     </div>
   </div>
 
   <script>
-    /*
-      ==========================================================
-      NEXUS — CATÁLOGO DE JUEGOS
-      Para añadir un juego:
-      1. Copia una entrada dentro de la lista GAMES.
-      2. Cambia id, title, category, description, icon,
-         cover y template.
-      3. Crea al final un <template> con ese mismo id.
-      ¡Y listo!
-      ==========================================================
-    */
     const GAMES = [
+      {
+        id: "redline",
+        title: "Redline",
+        category: "Acción",
+        description: "Carreras, drift, arcade, derby, drag y F1 con garaje y tuneo.",
+        icon: "🏎️",
+        cover: "linear-gradient(135deg,#b82946,#231f42)",
+        url: "./GAMES/redline-main/index.html"
+      },
       {
         id: "neon-reflex",
         title: "Neon Reflex",
@@ -204,8 +202,6 @@
         cover: "linear-gradient(135deg,#5536a8,#147b9a)",
         template: "game-neon-reflex"
       }
-
-      // AÑADE AQUÍ MÁS JUEGOS, SEPARANDO CADA OBJETO CON UNA COMA.
     ];
 
     const grid = document.getElementById("gameGrid");
@@ -278,12 +274,22 @@
     }
 
     function openGame(game) {
+      document.getElementById("playingTitle").textContent = game.title.toUpperCase();
+
+      if (game.url) {
+        frame.removeAttribute("srcdoc");
+        frame.src = game.url;
+        modal.classList.add("open");
+        document.body.style.overflow = "hidden";
+        return;
+      }
+
       const source = document.getElementById(game.template);
       if (!source) {
         alert(`No encuentro el código del juego "${game.title}". Revisa el id del template.`);
         return;
       }
-      document.getElementById("playingTitle").textContent = game.title.toUpperCase();
+      frame.removeAttribute("src");
       frame.srcdoc = "<!DOCTYPE html>\n" + source.innerHTML;
       modal.classList.add("open");
       document.body.style.overflow = "hidden";
@@ -291,12 +297,13 @@
 
     function closeGame() {
       modal.classList.remove("open");
-      frame.srcdoc = "";
+      frame.removeAttribute("srcdoc");
+      frame.removeAttribute("src");
       document.body.style.overflow = "";
     }
 
     function showAbout() {
-      alert("Nexus Launcher es una biblioteca web en un único archivo HTML. Puedes añadir tus propios juegos editando el catálogo y pegando el código de cada juego en su template.");
+      alert("Nexus Launcher es una biblioteca web. Soporta juegos en <template> y juegos alojados en carpeta en el repositorio.");
     }
 
     search.addEventListener("input", renderGames);
@@ -313,14 +320,6 @@
     document.getElementById("year").textContent = new Date().getFullYear();
     renderGames();
   </script>
-
-  <!-- ==========================================================
-       ZONA DE CÓDIGO DE LOS JUEGOS
-       Pega cada juego dentro de su propio <template>.
-       IMPORTANTE: el id debe coincidir con "template" en GAMES.
-       Pega aquí el HTML del juego, incluyendo sus <style> y
-       <script> si los necesita. No pegues otro <template> dentro.
-       ========================================================== -->
 
   <template id="game-neon-reflex">
     <!DOCTYPE html>
