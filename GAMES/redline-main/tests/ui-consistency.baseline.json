@@ -1,0 +1,42 @@
+{
+ "css/styles.css": {
+  "hex": 46,
+  "fontSize": 2,
+  "fontFam": 0
+ },
+ "js/f1/f1-ui.js": {
+  "hex": 1,
+  "fontSize": 0,
+  "fontFam": 0
+ },
+ "js/game/achievements.js": {
+  "hex": 5,
+  "fontSize": 0,
+  "fontFam": 0
+ },
+ "js/game/hub.js": {
+  "hex": 49,
+  "fontSize": 10,
+  "fontFam": 0
+ },
+ "js/game/replay.js": {
+  "hex": 10,
+  "fontSize": 0,
+  "fontFam": 0
+ },
+ "js/garage.js": {
+  "hex": 59,
+  "fontSize": 24,
+  "fontFam": 2
+ },
+ "js/panels-style.js": {
+  "hex": 11,
+  "fontSize": 0,
+  "fontFam": 0
+ },
+ "js/race/race-ui.js": {
+  "hex": 15,
+  "fontSize": 0,
+  "fontFam": 0
+ }
+}

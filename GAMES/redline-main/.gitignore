@@ -1,0 +1,13 @@
+.DS_Store
+dist/
+api/_data/
+.server.log
+node_modules/
+_audit_tmp/
+*-prof/
+lowpoly-preview-*.html
+index-studio-test.html
+
+# server-side TURN keys (copy of api/turn-config.example.php) — never commit
+api/turn-config.php
+api/_config.php
