@@ -7,79 +7,84 @@
   <link rel="stylesheet" href="./css/chat.css" />
 </head>
 <body id="top">
-  <header class="chat-topbar">
-    <a class="brand-home" href="../index.html" title="Volver al menú principal">
-      <span class="brand-n">N</span>
-      <span class="brand-label">NEXUS GAME LIBRARY</span>
-    </a>
-    <nav class="nav-links" aria-label="Navegación del chat">
-      <a class="back-link" href="../index.html">← Menú principal</a>
-    </nav>
-  </header>
+  <div class="page-wrap">
+    <header class="chat-topbar">
+      <a class="brand-home" href="../index.html" title="Volver al menú principal">
+        <span class="brand-n">N</span>
+        <span class="brand-label">NEXUS GAME LIBRARY</span>
+      </a>
+      <nav class="nav-links" aria-label="Navegación del chat">
+        <a class="back-link" href="../index.html">← Menú principal</a>
+      </nav>
+    </header>
 
-  <main class="auth-box">
-    <div id="authSection">
-      <div class="tabs" role="tablist">
-        <button type="button" id="tabLogin" class="tab-btn active" role="tab" aria-selected="true">Iniciar sesión</button>
-        <button type="button" id="tabRegister" class="tab-btn" role="tab" aria-selected="false">Registrarse</button>
+    <main class="auth-box">
+      <div id="authSection">
+        <div class="tabs" role="tablist">
+          <button type="button" id="tabLogin" class="tab-btn active" role="tab" aria-selected="true">Iniciar sesión</button>
+          <button type="button" id="tabRegister" class="tab-btn" role="tab" aria-selected="false">Registrarse</button>
+        </div>
+
+        <form id="loginForm" class="auth-form">
+          <div class="field">
+            <label for="loginEmail">Correo electrónico</label>
+            <input id="loginEmail" type="email" required autocomplete="email" />
+          </div>
+          <div class="field">
+            <label for="loginPassword">Contraseña</label>
+            <input id="loginPassword" type="password" required autocomplete="current-password" />
+          </div>
+          <button type="submit" class="primary-btn">Entrar</button>
+        </form>
+
+        <form id="registerForm" class="auth-form" style="display: none;">
+          <div class="field">
+            <label for="registerUsername">Nombre de usuario único</label>
+            <input id="registerUsername" type="text" minlength="3" maxlength="24" required autocomplete="username" />
+          </div>
+          <div class="field">
+            <label for="registerEmail">Correo electrónico</label>
+            <input id="registerEmail" type="email" required autocomplete="email" />
+          </div>
+          <div class="field">
+            <label for="registerPassword">Contraseña (mín. 6 caracteres)</label>
+            <input id="registerPassword" type="password" minlength="6" required autocomplete="new-password" />
+          </div>
+          <button type="submit" class="primary-btn">Crear cuenta</button>
+        </form>
+
+        <div id="authMessage" class="auth-message" role="alert"></div>
       </div>
 
-      <form id="loginForm" class="auth-form">
-        <div class="field">
-          <label for="loginEmail">Correo electrónico</label>
-          <input id="loginEmail" type="email" required autocomplete="email" />
+      <section id="chatRoomSection" class="chat-shell" style="display: none;">
+        <div class="chat-header">
+          <h2>Sala General — Nexus Chat</h2>
+          <div class="chat-header-actions">
+            <button type="button" id="avatarBtn" class="chat-action-btn">Cambiar foto</button>
+            <button type="button" id="logoutChatBtn" class="chat-action-btn">Cerrar sesión</button>
+          </div>
         </div>
-        <div class="field">
-          <label for="loginPassword">Contraseña</label>
-          <input id="loginPassword" type="password" required autocomplete="current-password" />
-        </div>
-        <button type="submit" class="primary-btn">Entrar</button>
-      </form>
 
-      <form id="registerForm" class="auth-form" style="display: none;">
-        <div class="field">
-          <label for="registerUsername">Nombre de usuario único</label>
-          <input id="registerUsername" type="text" minlength="3" maxlength="24" required autocomplete="username" />
-        </div>
-        <div class="field">
-          <label for="registerEmail">Correo electrónico</label>
-          <input id="registerEmail" type="email" required autocomplete="email" />
-        </div>
-        <div class="field">
-          <label for="registerPassword">Contraseña (mín. 6 caracteres)</label>
-          <input id="registerPassword" type="password" minlength="6" required autocomplete="new-password" />
-        </div>
-        <button type="submit" class="primary-btn">Crear cuenta</button>
-      </form>
+        <div id="chatMessages" class="chat-messages"></div>
+        <div id="chatStatus" class="chat-status"></div>
 
-      <div id="authMessage" class="auth-message" role="alert"></div>
-    </div>
+        <form id="chatForm" class="chat-form">
+          <input
+            id="chatInput"
+            type="text"
+            maxlength="1000"
+            placeholder="Escribe un mensaje en la sala general..."
+            autocomplete="off"
+          />
+          <button type="submit">Enviar</button>
+        </form>
+      </section>
+    </main>
 
-    <section id="chatRoomSection" class="chat-shell" style="display: none;">
-      <div class="chat-header">
-        <h2>Sala General — Nexus Chat</h2>
-        <button type="button" id="logoutChatBtn" class="chat-action-btn">Cerrar sesión</button>
-      </div>
-
-      <div id="chatMessages" class="chat-messages"></div>
-      <div id="chatStatus" class="chat-status"></div>
-
-      <form id="chatForm" class="chat-form">
-        <input
-          id="chatInput"
-          type="text"
-          maxlength="1000"
-          placeholder="Escribe un mensaje en la sala general..."
-          autocomplete="off"
-        />
-        <button type="submit">Enviar</button>
-      </form>
-    </section>
-  </main>
-
-  <footer class="site-footer">
-    2026 Nexus Launcher. Hecho para jugar versión 1.5
-  </footer>
+    <footer class="site-footer">
+      2026 Nexus Launcher. Hecho para jugar versión 1.5
+    </footer>
+  </div>
 
   <script type="module">
     import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -108,6 +113,7 @@
     const inputEl = document.getElementById("chatInput");
     const statusEl = document.getElementById("chatStatus");
     const logoutBtn = document.getElementById("logoutChatBtn");
+    const avatarBtn = document.getElementById("avatarBtn");
 
     function setAuthMessage(text, isError = true) {
       if (!authMessage) return;
@@ -187,6 +193,15 @@
       return div.innerHTML;
     }
 
+    function buildAvatarHtml(avatarUrl, username) {
+      const initial = escapeText((username || "U").trim().charAt(0).toUpperCase() || "U");
+      const cleanUrl = String(avatarUrl || "").trim();
+      if (/^https?:\/\//i.test(cleanUrl)) {
+        return `<img class="chat-msg__avatar" src="${escapeText(cleanUrl)}" alt="${escapeText(username)}" onerror="this.outerHTML='<span class=\\'chat-msg__avatar-fallback\\'>${initial}</span>'" />`;
+      }
+      return `<span class="chat-msg__avatar-fallback">${initial}</span>`;
+    }
+
     function renderMessage(msg) {
       if (!msg || !msg.id) return;
       if (renderedIds.has(msg.id)) return;
@@ -196,7 +211,7 @@
 
       const isMine = currentUser && msg.sender_id === currentUser.id;
       const username = msg.sender?.username || "usuario";
-      const avatarSrc = msg.sender?.avatar_url || "./assets/default-avatar.png";
+      const avatarHtml = buildAvatarHtml(msg.sender?.avatar_url, username);
 
       const article = document.createElement("article");
       article.className = `chat-msg ${isMine ? "chat-msg--mine" : ""}`;
@@ -205,7 +220,7 @@
       article.innerHTML = `
         <div class="chat-msg__top">
           <div class="chat-msg__author-wrap">
-            <img class="chat-msg__avatar" src="${escapeText(avatarSrc)}" alt="${escapeText(username)}" />
+            ${avatarHtml}
             <span class="chat-msg__author">${escapeText(username)}</span>
             <span class="chat-msg__time">${escapeText(formatTime(msg.created_at))}</span>
           </div>
@@ -228,6 +243,31 @@
         messagesEl.scrollTop = messagesEl.scrollHeight;
       }
     }
+
+    avatarBtn?.addEventListener("click", async () => {
+      if (!currentUser) return;
+      const url = window.prompt("Pega la URL de tu foto de perfil (o déjalo vacío para quitarla):");
+      if (url === null) return;
+      const trimmed = url.trim();
+      if (trimmed && !/^https?:\/\//i.test(trimmed)) {
+        setStatus("La URL debe empezar por http:// o https://", true);
+        return;
+      }
+
+      try {
+        const { error } = await sb
+          .from("profiles")
+          .update({ avatar_url: trimmed || null })
+          .eq("id", currentUser.id);
+
+        if (error) {
+          throw new Error(error.message || "No se pudo actualizar la foto.");
+        }
+        setStatus("Foto de perfil actualizada. Recarga para verla en mensajes antiguos.");
+      } catch (err) {
+        setStatus(err?.message || "Error al guardar la foto.", true);
+      }
+    });
 
     async function initChatForUser(user) {
       currentUser = user;
