@@ -1,77 +1,58 @@
-const sb = window.nexusSupabase;
-
-export function sanitizeUsername(raw) {
-  return String(raw || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]/g, "");
-}
-
-export function sanitizeAvatarUrl(raw) {
-  const value = String(raw || "").trim();
-  if (!value) return null;
-
-  try {
-    const parsed = new URL(value);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      return parsed.href;
-    }
-    return null;
-  } catch {
-    return null;
+function getSb() {
+  const client = window.nexusSupabase || window.supabaseClient;
+  if (!client || typeof client.from !== "function") {
+    throw new Error("El cliente de Supabase no está inicializado todavía. Recarga con Ctrl + F5.");
   }
+  return client;
 }
 
 export async function getMyProfile(userId) {
   if (!userId) return null;
+  const sb = getSb();
 
   const { data, error } = await sb
     .from("profiles")
-    .select("id, username, avatar_url, status, created_at")
+    .select("id, username, avatar_url, updated_at")
     .eq("id", userId)
     .maybeSingle();
 
-  if (error) throw error;
+  if (error) {
+    throw new Error(error.message || "No se pudo cargar tu perfil.");
+  }
+
   return data;
 }
 
 export async function updateMyProfile({ userId, username, avatarUrl }) {
   if (!userId) {
-    throw new Error("No hay sesión activa para actualizar el perfil.");
+    throw new Error("Tienes que iniciar sesión para editar tu perfil.");
   }
+  const sb = getSb();
+  const cleanUsername = String(username || "").trim();
 
-  const cleanUsername = sanitizeUsername(username);
   if (cleanUsername.length < 3 || cleanUsername.length > 24) {
-    throw new Error("El nombre de usuario debe tener entre 3 y 24 caracteres válidos.");
+    throw new Error("El nombre de usuario debe tener entre 3 y 24 caracteres.");
   }
 
-  const rawAvatar = String(avatarUrl || "").trim();
-  const cleanAvatar = sanitizeAvatarUrl(rawAvatar);
-  if (rawAvatar && !cleanAvatar) {
-    throw new Error("La URL del avatar no es válida. Usa un enlace que empiece por https://");
-  }
+  const payload = {
+    id: userId,
+    username: cleanUsername,
+    updated_at: new Date().toISOString()
+  };
 
-  const { data: taken } = await sb
-    .from("profiles")
-    .select("id")
-    .eq("username", cleanUsername)
-    .neq("id", userId)
-    .maybeSingle();
-
-  if (taken) {
-    throw new Error("Ese nombre de usuario ya lo tiene otro colega, miarma.");
+  if (avatarUrl !== undefined) {
+    payload.avatar_url = avatarUrl ? String(avatarUrl).trim() : null;
   }
 
   const { data, error } = await sb
     .from("profiles")
-    .update({
-      username: cleanUsername,
-      avatar_url: cleanAvatar
-    })
-    .eq("id", userId)
-    .select("id, username, avatar_url, status, created_at")
+    .upsert(payload, { onConflict: "id" })
+    .select("id, username, avatar_url, updated_at")
     .single();
 
-  if (error) throw error;
+  if (error) {
+    throw new Error(error.message || "No se pudo actualizar el perfil.");
+  }
+
   return data;
 }

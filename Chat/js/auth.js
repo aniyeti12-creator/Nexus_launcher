@@ -1,79 +1,102 @@
-const sb = window.nexusSupabase;
-
-function normalizeUsername(raw) {
-  return String(raw || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]/g, "");
+function getSb() {
+  const client = window.nexusSupabase || window.supabaseClient;
+  if (!client || !client.auth || typeof client.from !== "function") {
+    throw new Error("El cliente de Supabase no está inicializado todavía. Recarga con Ctrl + F5.");
+  }
+  return client;
 }
 
-export async function signUpWithEmail({ email, password, username }) {
-  const cleanUsername = normalizeUsername(username);
-  if (cleanUsername.length < 3) {
-    throw new Error("El nombre de usuario debe tener al menos 3 caracteres válidos (letras, números, punto, guion o guion bajo).");
+export async function signUpWithUsername({ username, email, password }) {
+  const sb = getSb();
+  const cleanUsername = String(username || "").trim();
+  const cleanEmail = String(email || "").trim();
+
+  if (cleanUsername.length < 3 || cleanUsername.length > 24) {
+    throw new Error("El nombre de usuario debe tener entre 3 y 24 caracteres.");
   }
 
-  const { data: existing } = await sb
+  const { data: existing, error: lookupError } = await sb
     .from("profiles")
     .select("id")
-    .eq("username", cleanUsername)
+    .ilike("username", cleanUsername)
     .maybeSingle();
 
+  if (lookupError) {
+    throw new Error(lookupError.message || "No se pudo comprobar el nombre de usuario.");
+  }
   if (existing) {
-    throw new Error("Ese nombre de usuario ya está pillado, miarma. Prueba otro.");
+    throw new Error("Ese nombre de usuario ya está pillado, quillo.");
   }
 
-  const { data, error } = await sb.auth.signUp({
-    email: email.trim(),
+  const { data: authData, error: signUpError } = await sb.auth.signUp({
+    email: cleanEmail,
     password,
     options: {
-      data: { username: cleanUsername }
+      data: {
+        username: cleanUsername
+      }
     }
   });
 
-  if (error) throw error;
-  return data;
+  if (signUpError) {
+    throw new Error(signUpError.message || "Error al crear la cuenta.");
+  }
+
+  const user = authData?.user;
+  if (user && authData?.session) {
+    const { error: profileError } = await sb
+      .from("profiles")
+      .upsert(
+        {
+          id: user.id,
+          username: cleanUsername
+        },
+        { onConflict: "id" }
+      );
+
+    if (profileError) {
+      throw new Error(profileError.message || "La cuenta se creó, pero falló al guardar el perfil.");
+    }
+  }
+
+  return authData;
 }
 
 export async function signInWithEmail({ email, password }) {
+  const sb = getSb();
   const { data, error } = await sb.auth.signInWithPassword({
-    email: email.trim(),
+    email: String(email || "").trim(),
     password
   });
 
-  if (error) throw error;
+  if (error) {
+    throw new Error(error.message || "No se pudo iniciar sesión.");
+  }
+
   return data;
 }
 
 export async function signOutUser() {
+  const sb = getSb();
   const { error } = await sb.auth.signOut();
-  if (error) throw error;
-}
-
-export async function sendPasswordReset(email) {
-  const redirectTo = `${window.location.origin}${window.location.pathname}`;
-  const { data, error } = await sb.auth.resetPasswordForEmail(email.trim(), {
-    redirectTo
-  });
-
-  if (error) throw error;
-  return data;
-}
-
-export async function updatePassword(newPassword) {
-  const { data, error } = await sb.auth.updateUser({ password: newPassword });
-  if (error) throw error;
-  return data;
+  if (error) {
+    throw new Error(error.message || "Error al cerrar sesión.");
+  }
 }
 
 export async function getCurrentSession() {
+  const sb = getSb();
   const { data, error } = await sb.auth.getSession();
-  if (error) throw error;
+  if (error) {
+    throw new Error(error.message || "Error al leer la sesión.");
+  }
   return data.session;
 }
 
-export function onAuthStateChange(callback) {
-  return sb.auth.onAuthStateChange((_event, session) => {
+export function onAuthChanged(callback) {
+  const sb = getSb();
+  const { data } = sb.auth.onAuthStateChange((_event, session) => {
     callback(session);
   });
+  return data.subscription;
 }
