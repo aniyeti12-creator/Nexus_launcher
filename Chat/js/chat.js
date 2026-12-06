@@ -1,45 +1,55 @@
-const sb = window.nexusSupabase;
+function getSb() {
+  const client = window.nexusSupabase || window.supabaseClient;
+  if (!client || typeof client.from !== "function") {
+    throw new Error("El cliente de Supabase no está inicializado todavía. Recarga con Ctrl + F5.");
+  }
+  return client;
+}
 
 export async function fetchRecentMessages(room = "general", limit = 50) {
-  const { data: rows, error } = await sb
+  const sb = getSb();
+
+  const { data: messages, error } = await sb
     .from("messages")
     .select("id, room, sender_id, content, created_at")
     .eq("room", room)
-    .order("created_at", { ascending: false })
+    .order("created_at", { ascending: true })
     .limit(limit);
 
-  if (error) throw error;
+  if (error) {
+    throw new Error(error.message || "No se pudieron cargar los mensajes.");
+  }
 
-  const messages = (rows || []).reverse();
-  const senderIds = [...new Set(messages.map((m) => m.sender_id))];
+  const rows = messages || [];
+  const senderIds = [...new Set(rows.map((m) => m.sender_id).filter(Boolean))];
+  let profilesById = new Map();
 
-  let profilesMap = new Map();
   if (senderIds.length > 0) {
     const { data: profiles } = await sb
       .from("profiles")
       .select("id, username, avatar_url")
       .in("id", senderIds);
 
-    profilesMap = new Map((profiles || []).map((p) => [p.id, p]));
+    (profiles || []).forEach((p) => {
+      profilesById.set(p.id, p);
+    });
   }
 
-  return messages.map((m) => ({
+  return rows.map((m) => ({
     ...m,
-    sender: profilesMap.get(m.sender_id) || { username: "usuario", avatar_url: null }
+    sender: profilesById.get(m.sender_id) || null
   }));
 }
 
 export async function sendMessage({ room = "general", senderId, content }) {
-  if (!senderId) {
-    throw new Error("Tienes que iniciar sesión para mandar mensajes, quillo.");
-  }
-
+  const sb = getSb();
   const cleanContent = String(content || "").trim();
-  if (!cleanContent) {
-    throw new Error("No puedes mandar un mensaje vacío.");
+
+  if (!senderId) {
+    throw new Error("Sesión no válida para enviar mensajes.");
   }
-  if (cleanContent.length > 1000) {
-    throw new Error("El mensaje no puede pasar de 1000 caracteres.");
+  if (!cleanContent) {
+    throw new Error("El mensaje no puede estar vacío.");
   }
 
   const { data, error } = await sb
@@ -52,13 +62,27 @@ export async function sendMessage({ room = "general", senderId, content }) {
     .select("id, room, sender_id, content, created_at")
     .single();
 
-  if (error) throw error;
-  return data;
+  if (error) {
+    throw new Error(error.message || "No se pudo enviar el mensaje.");
+  }
+
+  const { data: profile } = await sb
+    .from("profiles")
+    .select("id, username, avatar_url")
+    .eq("id", senderId)
+    .maybeSingle();
+
+  return {
+    ...data,
+    sender: profile || null
+  };
 }
 
-export function subscribeToRoomMessages(room = "general", onNewMessage) {
+export function subscribeToRoomMessages(room = "general", onMessage) {
+  const sb = getSb();
+
   const channel = sb
-    .channel(`room:${room}`)
+    .channel(`room-${room}-${Date.now()}`)
     .on(
       "postgres_changes",
       {
@@ -68,17 +92,25 @@ export function subscribeToRoomMessages(room = "general", onNewMessage) {
         filter: `room=eq.${room}`
       },
       async (payload) => {
-        const msg = payload.new;
-        const { data: profile } = await sb
-          .from("profiles")
-          .select("id, username, avatar_url")
-          .eq("id", msg.sender_id)
-          .maybeSingle();
+        const row = payload?.new;
+        if (!row) return;
 
-        onNewMessage({
-          ...msg,
-          sender: profile || { username: "usuario", avatar_url: null }
-        });
+        let sender = null;
+        if (row.sender_id) {
+          const { data: profile } = await sb
+            .from("profiles")
+            .select("id, username, avatar_url")
+            .eq("id", row.sender_id)
+            .maybeSingle();
+          sender = profile || null;
+        }
+
+        if (typeof onMessage === "function") {
+          onMessage({
+            ...row,
+            sender
+          });
+        }
       }
     )
     .subscribe();

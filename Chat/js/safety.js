@@ -1,15 +1,25 @@
-const sb = window.nexusSupabase;
+function getSb() {
+  const client = window.nexusSupabase || window.supabaseClient;
+  if (!client || typeof client.from !== "function") {
+    throw new Error("El cliente de Supabase no está inicializado todavía. Recarga con Ctrl + F5.");
+  }
+  return client;
+}
 
 export async function getBlockedUserIds(userId) {
   if (!userId) return new Set();
+  const sb = getSb();
 
   const { data, error } = await sb
     .from("blocks")
     .select("blocked_id")
     .eq("blocker_id", userId);
 
-  if (error) throw error;
-  return new Set((data || []).map((row) => row.blocked_id));
+  if (error) {
+    throw new Error(error.message || "No se pudo cargar la lista de bloqueados.");
+  }
+
+  return new Set((data || []).map((row) => row.blocked_id).filter(Boolean));
 }
 
 export async function blockUser({ blockerId, blockedId }) {
@@ -17,51 +27,43 @@ export async function blockUser({ blockerId, blockedId }) {
     throw new Error("Faltan datos para bloquear al usuario.");
   }
   if (blockerId === blockedId) {
-    throw new Error("No te puedes bloquear a ti mismo, quillo.");
+    throw new Error("No puedes bloquearte a ti mismo.");
   }
 
+  const sb = getSb();
   const { error } = await sb
     .from("blocks")
-    .upsert({ blocker_id: blockerId, blocked_id: blockedId }, { onConflict: "blocker_id,blocked_id" });
+    .upsert(
+      {
+        blocker_id: blockerId,
+        blocked_id: blockedId
+      },
+      { onConflict: "blocker_id,blocked_id" }
+    );
 
-  if (error) throw error;
-}
-
-export async function unblockUser({ blockerId, blockedId }) {
-  if (!blockerId || !blockedId) {
-    throw new Error("Faltan datos para desbloquear al usuario.");
+  if (error) {
+    throw new Error(error.message || "No se pudo bloquear al usuario.");
   }
-
-  const { error } = await sb
-    .from("blocks")
-    .delete()
-    .eq("blocker_id", blockerId)
-    .eq("blocked_id", blockedId);
-
-  if (error) throw error;
 }
 
 export async function reportUser({ reporterId, reportedUserId, messageId = null, reason }) {
-  if (!reporterId || !reportedUserId) {
-    throw new Error("Faltan datos para mandar la denuncia.");
-  }
-  if (reporterId === reportedUserId) {
-    throw new Error("No te puedes denunciar a ti mismo, miarma.");
-  }
-
   const cleanReason = String(reason || "").trim();
-  if (cleanReason.length < 3 || cleanReason.length > 500) {
-    throw new Error("Escribe un motivo entre 3 y 500 caracteres.");
+  if (!reporterId || !reportedUserId) {
+    throw new Error("Faltan datos para enviar la denuncia.");
+  }
+  if (cleanReason.length < 3) {
+    throw new Error("Escribe un motivo de al menos 3 caracteres.");
   }
 
-  const { error } = await sb
-    .from("reports")
-    .insert({
-      reporter_id: reporterId,
-      reported_user_id: reportedUserId,
-      message_id: messageId,
-      reason: cleanReason
-    });
+  const sb = getSb();
+  const { error } = await sb.from("reports").insert({
+    reporter_id: reporterId,
+    reported_user_id: reportedUserId,
+    message_id: messageId,
+    reason: cleanReason
+  });
 
-  if (error) throw error;
+  if (error) {
+    throw new Error(error.message || "No se pudo enviar la denuncia.");
+  }
 }
