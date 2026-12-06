@@ -5,8 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nexus Chat — Acceso y Perfil</title>
   <link rel="stylesheet" href="./css/chat.css" />
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./js/supabase-client.js"></script>
 </head>
 <body>
   <main class="auth-box">
@@ -16,12 +14,12 @@
     </div>
 
     <div id="authSection">
-      <div class="tabs">
-        <button type="button" id="tabLogin" class="tab-btn active">Iniciar sesión</button>
-        <button type="button" id="tabRegister" class="tab-btn">Registrarse</button>
+      <div class="tabs" role="tablist">
+        <button type="button" id="tabLogin" class="tab-btn active" role="tab" aria-selected="true">Iniciar sesión</button>
+        <button type="button" id="tabRegister" class="tab-btn" role="tab" aria-selected="false">Registrarse</button>
       </div>
 
-      <form id="loginForm">
+      <form id="loginForm" class="auth-form">
         <div class="field">
           <label for="loginEmail">Correo electrónico</label>
           <input id="loginEmail" type="email" required autocomplete="email" />
@@ -30,205 +28,314 @@
           <label for="loginPassword">Contraseña</label>
           <input id="loginPassword" type="password" required autocomplete="current-password" />
         </div>
-        <button type="submit" class="btn">Entrar</button>
-        <button type="button" id="forgotPasswordBtn" class="link-btn">¿Has olvidado tu contraseña?</button>
+        <button type="submit" class="primary-btn">Entrar</button>
       </form>
 
-      <form id="registerForm" class="hidden">
+      <form id="registerForm" class="auth-form" style="display: none;">
         <div class="field">
-          <label for="regUsername">Nombre de usuario único</label>
-          <input id="regUsername" type="text" required minlength="3" maxlength="24" autocomplete="username" />
+          <label for="registerUsername">Nombre de usuario único</label>
+          <input id="registerUsername" type="text" minlength="3" maxlength="24" required autocomplete="username" />
         </div>
         <div class="field">
-          <label for="regEmail">Correo electrónico</label>
-          <input id="regEmail" type="email" required autocomplete="email" />
+          <label for="registerEmail">Correo electrónico</label>
+          <input id="registerEmail" type="email" required autocomplete="email" />
         </div>
         <div class="field">
-          <label for="regPassword">Contraseña (mín. 6 caracteres)</label>
-          <input id="regPassword" type="password" required minlength="6" autocomplete="new-password" />
+          <label for="registerPassword">Contraseña (mín. 6 caracteres)</label>
+          <input id="registerPassword" type="password" minlength="6" required autocomplete="new-password" />
         </div>
-        <button type="submit" class="btn">Crear cuenta</button>
+        <button type="submit" class="primary-btn">Crear cuenta</button>
       </form>
+
+      <div id="authMessage" class="auth-message" role="alert"></div>
     </div>
 
-    <section id="sessionSection" class="session-card hidden">
-      <h2>Sesión activa</h2>
-      <img id="avatarPreview" class="avatar-preview hidden" alt="Avatar del usuario" />
-      <p>Usuario: <strong id="sessionUsername">-</strong></p>
-      <p>Correo: <strong id="sessionEmail">-</strong></p>
-      <p>ID: <strong id="sessionId">-</strong></p>
+    <section id="chatRoomSection" class="chat-shell" style="display: none;">
+      <div class="chat-header">
+        <h2>Sala General — Nexus Chat</h2>
+        <button type="button" id="logoutChatBtn" class="chat-action-btn">Cerrar sesión</button>
+      </div>
 
-      <form id="profileForm" class="profile-card">
-        <h3>Editar perfil</h3>
-        <div class="field">
-          <label for="profileUsername">Nombre de usuario</label>
-          <input id="profileUsername" type="text" required minlength="3" maxlength="24" />
-        </div>
-        <div class="field">
-          <label for="profileAvatar">URL de avatar (opcional, https://...)</label>
-          <input id="profileAvatar" type="url" placeholder="https://..." />
-        </div>
-        <button type="submit" class="btn">Guardar perfil</button>
+      <div id="chatMessages" class="chat-messages"></div>
+      <div id="chatStatus" class="chat-status"></div>
+
+      <form id="chatForm" class="chat-form">
+        <input
+          id="chatInput"
+          type="text"
+          maxlength="1000"
+          placeholder="Escribe un mensaje en la sala general..."
+          autocomplete="off"
+        />
+        <button type="submit">Enviar</button>
       </form>
-
-      <button type="button" id="logoutBtn" class="btn btn-danger">Cerrar sesión</button>
     </section>
-
-    <div id="statusMsg" class="status-msg" role="alert"></div>
   </main>
 
   <script type="module">
-    import {
-      signUpWithEmail,
-      signInWithEmail,
-      signOutUser,
-      sendPasswordReset,
-      onAuthStateChange,
-      getCurrentSession
-    } from "./js/auth.js";
-    import { getMyProfile, updateMyProfile } from "./js/profile.js";
+    import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+    import { signUpWithUsername, signInWithEmail, signOutUser } from "./js/auth.js";
+    import { fetchRecentMessages, sendMessage, subscribeToRoomMessages } from "./js/chat.js";
+    import { getBlockedUserIds, blockUser, reportUser } from "./js/safety.js";
+
+    const SUPABASE_URL = "https://mtqswaptaygimspteuin.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "TU_CLAVE_PUBLICA_AQUI";
+
+    if (!window.nexusSupabase) {
+      const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+      window.nexusSupabase = client;
+      window.supabaseClient = client;
+    }
+    const sb = window.nexusSupabase;
 
     const tabLogin = document.getElementById("tabLogin");
     const tabRegister = document.getElementById("tabRegister");
     const loginForm = document.getElementById("loginForm");
     const registerForm = document.getElementById("registerForm");
     const authSection = document.getElementById("authSection");
-    const sessionSection = document.getElementById("sessionSection");
-    const profileForm = document.getElementById("profileForm");
-    const forgotPasswordBtn = document.getElementById("forgotPasswordBtn");
-    const logoutBtn = document.getElementById("logoutBtn");
-    const statusMsg = document.getElementById("statusMsg");
-    const avatarPreview = document.getElementById("avatarPreview");
+    const authMessage = document.getElementById("authMessage");
 
-    let activeUserId = null;
+    const chatSectionEl = document.getElementById("chatRoomSection");
+    const messagesEl = document.getElementById("chatMessages");
+    const formEl = document.getElementById("chatForm");
+    const inputEl = document.getElementById("chatInput");
+    const statusEl = document.getElementById("chatStatus");
+    const logoutBtn = document.getElementById("logoutChatBtn");
 
-    function showStatus(text, type = "ok") {
-      statusMsg.textContent = text;
-      statusMsg.className = `status-msg show ${type}`;
+    function setAuthMessage(text, isError = true) {
+      if (!authMessage) return;
+      authMessage.textContent = text || "";
+      authMessage.className = `auth-message ${text ? (isError ? "is-error" : "is-ok") : ""}`;
     }
 
-    function setTab(mode) {
-      const isLogin = mode === "login";
-      tabLogin.classList.toggle("active", isLogin);
-      tabRegister.classList.toggle("active", !isLogin);
-      loginForm.classList.toggle("hidden", !isLogin);
-      registerForm.classList.toggle("hidden", isLogin);
-      statusMsg.className = "status-msg";
+    function switchTab(mode) {
+      const isRegister = mode === "register";
+      tabRegister?.classList.toggle("active", isRegister);
+      tabLogin?.classList.toggle("active", !isRegister);
+      tabRegister?.setAttribute("aria-selected", String(isRegister));
+      tabLogin?.setAttribute("aria-selected", String(!isRegister));
+
+      if (registerForm) registerForm.style.display = isRegister ? "block" : "none";
+      if (loginForm) loginForm.style.display = isRegister ? "none" : "block";
+      setAuthMessage("");
     }
 
-    function renderAvatar(url) {
-      if (url) {
-        avatarPreview.src = url;
-        avatarPreview.classList.remove("hidden");
-      } else {
-        avatarPreview.removeAttribute("src");
-        avatarPreview.classList.add("hidden");
-      }
-    }
+    tabLogin?.addEventListener("click", () => switchTab("login"));
+    tabRegister?.addEventListener("click", () => switchTab("register"));
 
-    async function renderSession(session) {
-      if (session?.user) {
-        activeUserId = session.user.id;
-        authSection.classList.add("hidden");
-        sessionSection.classList.remove("hidden");
-
-        document.getElementById("sessionEmail").textContent = session.user.email || "";
-        document.getElementById("sessionId").textContent = session.user.id;
-
-        const profile = await getMyProfile(session.user.id);
-        const currentUsername = profile?.username || session.user.user_metadata?.username || "usuario";
-        const currentAvatar = profile?.avatar_url || "";
-
-        document.getElementById("sessionUsername").textContent = currentUsername;
-        document.getElementById("profileUsername").value = currentUsername;
-        document.getElementById("profileAvatar").value = currentAvatar;
-        renderAvatar(currentAvatar);
-      } else {
-        activeUserId = null;
-        authSection.classList.remove("hidden");
-        sessionSection.classList.add("hidden");
-        renderAvatar(null);
-      }
-    }
-
-    tabLogin.addEventListener("click", () => setTab("login"));
-    tabRegister.addEventListener("click", () => setTab("register"));
-
-    loginForm.addEventListener("submit", async (e) => {
+    loginForm?.addEventListener("submit", async (e) => {
       e.preventDefault();
+      setAuthMessage("");
       try {
-        await signInWithEmail({
-          email: document.getElementById("loginEmail").value,
-          password: document.getElementById("loginPassword").value
-        });
-        showStatus("Has iniciado sesión, pisha.", "ok");
+        const email = document.getElementById("loginEmail")?.value || "";
+        const password = document.getElementById("loginPassword")?.value || "";
+        await signInWithEmail({ email, password });
       } catch (err) {
-        showStatus(err.message || "No se pudo iniciar sesión.", "error");
+        setAuthMessage(err?.message || "No se pudo iniciar sesión.", true);
       }
     });
 
-    registerForm.addEventListener("submit", async (e) => {
+    registerForm?.addEventListener("submit", async (e) => {
       e.preventDefault();
+      setAuthMessage("");
       try {
-        const res = await signUpWithEmail({
-          username: document.getElementById("regUsername").value,
-          email: document.getElementById("regEmail").value,
-          password: document.getElementById("regPassword").value
-        });
-        if (res.session) {
-          showStatus("Cuenta creada y sesión iniciada.", "ok");
-        } else {
-          showStatus("Cuenta creada. Revisa tu correo para confirmarla si lo tienes activado.", "ok");
+        const username = document.getElementById("registerUsername")?.value || "";
+        const email = document.getElementById("registerEmail")?.value || "";
+        const password = document.getElementById("registerPassword")?.value || "";
+        const res = await signUpWithUsername({ username, email, password });
+        if (!res?.session) {
+          setAuthMessage("Cuenta creada. Revisa tu correo si tienes confirmación activada o inicia sesión.", false);
         }
       } catch (err) {
-        showStatus(err.message || "Error al registrarse.", "error");
+        setAuthMessage(err?.message || "No se pudo crear la cuenta.", true);
       }
     });
 
-    profileForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
+    let currentUser = null;
+    let blockedIds = new Set();
+    let unsubscribeRoom = null;
+    let chatInitialized = false;
+    const renderedIds = new Set();
+
+    function setStatus(text, isError = false) {
+      if (!statusEl) return;
+      statusEl.textContent = text || "";
+      statusEl.style.color = isError ? "#ff8ca0" : "#7ef9c8";
+    }
+
+    function formatTime(isoString) {
       try {
-        const updated = await updateMyProfile({
-          userId: activeUserId,
-          username: document.getElementById("profileUsername").value,
-          avatarUrl: document.getElementById("profileAvatar").value
+        return new Date(isoString).toLocaleTimeString("es-ES", {
+          hour: "2-digit",
+          minute: "2-digit"
         });
-        document.getElementById("sessionUsername").textContent = updated.username;
-        document.getElementById("profileUsername").value = updated.username;
-        document.getElementById("profileAvatar").value = updated.avatar_url || "";
-        renderAvatar(updated.avatar_url);
-        showStatus("Perfil actualizado, qué arte.", "ok");
-      } catch (err) {
-        showStatus(err.message || "No se pudo guardar el perfil.", "error");
+      } catch {
+        return "";
       }
-    });
+    }
 
-    forgotPasswordBtn.addEventListener("click", async () => {
-      const email = document.getElementById("loginEmail").value;
-      if (!email) {
-        showStatus("Escribe primero tu correo en el campo de correo electrónico.", "error");
+    function escapeText(value) {
+      const div = document.createElement("div");
+      div.textContent = String(value ?? "");
+      return div.innerHTML;
+    }
+
+    function renderMessage(msg) {
+      if (!msg || !msg.id) return;
+      if (renderedIds.has(msg.id)) return;
+      if (blockedIds.has(msg.sender_id)) return;
+
+      renderedIds.add(msg.id);
+
+      const isMine = currentUser && msg.sender_id === currentUser.id;
+      const username = msg.sender?.username || "usuario";
+      const avatarSrc = msg.sender?.avatar_url || "./assets/default-avatar.png";
+
+      const article = document.createElement("article");
+      article.className = `chat-msg ${isMine ? "chat-msg--mine" : ""}`;
+      article.dataset.senderId = msg.sender_id;
+
+      article.innerHTML = `
+        <div class="chat-msg__top">
+          <div class="chat-msg__author-wrap">
+            <img class="chat-msg__avatar" src="${escapeText(avatarSrc)}" alt="${escapeText(username)}" />
+            <span class="chat-msg__author">${escapeText(username)}</span>
+            <span class="chat-msg__time">${escapeText(formatTime(msg.created_at))}</span>
+          </div>
+          ${
+            !isMine && currentUser
+              ? `
+            <div class="chat-msg__actions">
+              <button type="button" class="chat-action-btn chat-action-btn--danger" data-action="block" data-user-id="${escapeText(msg.sender_id)}" data-username="${escapeText(username)}">Bloquear</button>
+              <button type="button" class="chat-action-btn" data-action="report" data-user-id="${escapeText(msg.sender_id)}" data-message-id="${escapeText(msg.id)}" data-username="${escapeText(username)}">Denunciar</button>
+            </div>
+          `
+              : ""
+          }
+        </div>
+        <p class="chat-msg__text">${escapeText(msg.content)}</p>
+      `;
+
+      messagesEl?.appendChild(article);
+      if (messagesEl) {
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      }
+    }
+
+    async function initChatForUser(user) {
+      currentUser = user;
+      if (!user) {
+        if (authSection) authSection.style.display = "block";
+        if (chatSectionEl) chatSectionEl.style.display = "none";
         return;
       }
+
+      if (authSection) authSection.style.display = "none";
+      if (chatSectionEl) chatSectionEl.style.display = "flex";
+
       try {
-        await sendPasswordReset(email);
-        showStatus("Te hemos enviado un correo para restablecer la contraseña.", "ok");
+        blockedIds = await getBlockedUserIds(user.id);
+      } catch {
+        blockedIds = new Set();
+      }
+
+      if (chatInitialized) return;
+      chatInitialized = true;
+
+      try {
+        const initialMessages = await fetchRecentMessages("general", 50);
+        initialMessages.forEach(renderMessage);
+
+        unsubscribeRoom = subscribeToRoomMessages("general", (incomingMsg) => {
+          renderMessage(incomingMsg);
+        });
       } catch (err) {
-        showStatus(err.message || "No se pudo enviar el correo de recuperación.", "error");
+        setStatus(err?.message || "Error al cargar los mensajes.", true);
+      }
+    }
+
+    messagesEl?.addEventListener("click", async (event) => {
+      const btn = event.target.closest("button[data-action]");
+      if (!btn || !currentUser) return;
+
+      const action = btn.dataset.action;
+      const targetUserId = btn.dataset.userId;
+      const targetUsername = btn.dataset.username || "este usuario";
+
+      if (action === "block") {
+        const ok = window.confirm(`¿Seguro que quieres bloquear a @${targetUsername}? Ya no verás sus mensajes.`);
+        if (!ok) return;
+
+        try {
+          await blockUser({ blockerId: currentUser.id, blockedId: targetUserId });
+          blockedIds.add(targetUserId);
+          messagesEl
+            .querySelectorAll(`.chat-msg[data-sender-id="${CSS.escape(targetUserId)}"]`)
+            .forEach((el) => el.remove());
+          setStatus(`Has bloqueado a @${targetUsername}.`);
+        } catch (err) {
+          setStatus(err?.message || "No se pudo bloquear al usuario.", true);
+        }
+      }
+
+      if (action === "report") {
+        const reason = window.prompt(`¿Por qué denuncias a @${targetUsername}? (mínimo 3 caracteres)`);
+        if (!reason) return;
+
+        try {
+          await reportUser({
+            reporterId: currentUser.id,
+            reportedUserId: targetUserId,
+            messageId: btn.dataset.messageId || null,
+            reason
+          });
+          setStatus(`Denuncia enviada contra @${targetUsername}. Gracias por avisar.`);
+        } catch (err) {
+          setStatus(err?.message || "No se pudo enviar la denuncia.", true);
+        }
       }
     });
 
-    logoutBtn.addEventListener("click", async () => {
+    formEl?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!currentUser) {
+        setStatus("Inicia sesión primero para escribir en la sala.", true);
+        return;
+      }
+
+      const text = inputEl?.value || "";
+      if (!text.trim()) return;
+
       try {
+        setStatus("Comprobando y enviando mensaje...");
+        await sendMessage({
+          room: "general",
+          senderId: currentUser.id,
+          content: text
+        });
+        if (inputEl) inputEl.value = "";
+        setStatus("");
+      } catch (err) {
+        setStatus(err?.message || "Error al enviar el mensaje.", true);
+      }
+    });
+
+    logoutBtn?.addEventListener("click", async () => {
+      try {
+        if (unsubscribeRoom) unsubscribeRoom();
         await signOutUser();
-        showStatus("Sesión cerrada.", "ok");
+        window.location.reload();
       } catch (err) {
-        showStatus(err.message || "No se pudo cerrar sesión.", "error");
+        setStatus(err?.message || "No se pudo cerrar sesión.", true);
       }
     });
 
-    const initialSession = await getCurrentSession();
-    await renderSession(initialSession);
-    onAuthStateChange(renderSession);
+    const { data: sessionData } = await sb.auth.getSession();
+    await initChatForUser(sessionData?.session?.user || null);
+
+    sb.auth.onAuthStateChange(async (_event, session) => {
+      await initChatForUser(session?.user || null);
+    });
   </script>
 </body>
 </html>
