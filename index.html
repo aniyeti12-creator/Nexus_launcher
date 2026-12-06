@@ -109,14 +109,52 @@
     }
     .modal.open { display:flex; }
     .game-window {
-      width:min(1050px,100%); height:min(760px,92vh); display:flex; flex-direction:column;
+      position:relative; width:min(1050px,100%); height:min(760px,92vh); display:flex; flex-direction:column;
       overflow:hidden; border:1px solid rgba(155,123,255,.3); border-radius:18px; background:#0b0e18;
       box-shadow:0 25px 100px rgba(0,0,0,.6);
     }
     .game-bar { min-height:53px; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:0 15px; border-bottom:1px solid var(--line); }
     .game-bar strong { font-size:12px; }
     .game-bar button { border:1px solid var(--line); border-radius:9px; padding:7px 10px; color:#fff; background:#171d2d; font-size:11px; }
-    #gameFrame { width:100%; flex:1; border:0; background:#fff; }
+    .stage { position:relative; flex:1; width:100%; height:100%; overflow:hidden; background:#000; }
+    #gameFrame { width:100%; height:100%; border:0; background:#000; display:block; }
+
+    /* Cinemática de carga en pantalla negra */
+    .intro-screen {
+      position:absolute; inset:0; z-index:5; display:flex; flex-direction:column;
+      align-items:center; justify-content:center; text-align:center; padding:28px;
+      background:#000; color:#f4f6ff; transition:opacity .35s ease;
+    }
+    .intro-screen.hidden { opacity:0; pointer-events:none; }
+    .intro-badge {
+      font-size:10px; font-weight:800; letter-spacing:2.5px; text-transform:uppercase;
+      color:#9b7bff; margin-bottom:12px;
+    }
+    .intro-credits {
+      max-width:560px; font-size:15px; line-height:1.65; color:#f4f6ff; margin:0 0 10px;
+    }
+    .intro-thanks {
+      max-width:520px; font-size:12px; line-height:1.6; color:#929bb3; margin:0 0 22px;
+    }
+    .intro-link {
+      color:#48d8ff; text-decoration:none; font-size:12px; font-weight:700;
+      border-bottom:1px dashed rgba(72,216,255,.45); padding-bottom:2px; margin-bottom:24px;
+      word-break:break-all;
+    }
+    .intro-link:hover { color:#9beaff; }
+    .progress-box {
+      width:min(360px,85%); height:8px; border-radius:999px; overflow:hidden;
+      background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.14);
+    }
+    .progress-fill {
+      width:0%; height:100%; border-radius:999px;
+      background:linear-gradient(90deg,#9b7bff,#48d8ff);
+      transition:width .08s linear;
+    }
+    .progress-text {
+      margin-top:10px; font-size:11px; color:#929bb3; letter-spacing:1px;
+    }
+
     @media(max-width:800px) { .grid{grid-template-columns:repeat(2,minmax(0,1fr));} .hero{padding:30px;} }
     @media(max-width:540px) {
       .shell{width:min(100% - 26px,1180px);} header{height:65px;} .header-right{font-size:0;}
@@ -178,7 +216,19 @@
         <strong id="playingTitle">NEXUS PLAYER</strong>
         <button id="closeGame" type="button">✕ CERRAR JUEGO</button>
       </div>
-      <iframe id="gameFrame" title="Juego" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms" allow="fullscreen; camera; microphone; gamepad"></iframe>
+      <div class="stage">
+        <div class="intro-screen" id="introScreen">
+          <div class="intro-badge">CARGANDO PARTIDA</div>
+          <p class="intro-credits" id="introCredits">Créditos: Creador — Juego</p>
+          <p class="intro-thanks" id="introThanks">Gracias por jugar a Nexus Launcher.</p>
+          <a class="intro-link" id="introGithub" href="https://github.com" target="_blank" rel="noopener noreferrer">https://github.com</a>
+          <div class="progress-box">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <div class="progress-text" id="progressText">0%</div>
+        </div>
+        <iframe id="gameFrame" title="Juego" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms" allow="fullscreen; camera; microphone; gamepad"></iframe>
+      </div>
     </div>
   </div>
 
@@ -187,6 +237,9 @@
       {
         id: "redline",
         title: "Redline",
+        creator: "Creador de Redline",
+        github: "https://github.com/search?q=redline+game+html5",
+        thanks: "Gracias por jugar a Nexus Launcher.",
         category: "Acción",
         description: "Carreras, drift, arcade, derby, drag y F1 con garaje y tuneo.",
         icon: "🏎️",
@@ -196,6 +249,9 @@
       {
         id: "fps2",
         title: "FPS2",
+        creator: "Parking-Master",
+        github: "https://github.com/Parking-Master/FPS2",
+        thanks: "Gracias por jugar a Nexus Launcher.",
         category: "Acción",
         description: "Shooter en primera persona en 3D con distintas armas para repartir plomo.",
         icon: "🔫",
@@ -203,8 +259,23 @@
         url: "./GAMES/FPS2-main/index.html"
       },
       {
+        id: "super-pang",
+        title: "Super Pang",
+        creator: "alvarocual",
+        github: "https://github.com/alvarocual/Super-Pang",
+        thanks: "Gracias por jugar a Nexus Launcher.",
+        category: "Arcade",
+        description: "Esquiva los proyectiles, dispara arpones y revienta las bolas en trozos cada vez más pequeños.",
+        icon: "🏹",
+        cover: "linear-gradient(135deg,#e67e22,#1f3a52)",
+        url: "./GAMES/Super-Pang-master/index.html"
+      },
+      {
         id: "neon-reflex",
         title: "Neon Reflex",
+        creator: "Nexus Launcher",
+        github: "https://github.com",
+        thanks: "Gracias por jugar a Nexus Launcher.",
         category: "Arcade",
         description: "Pon a prueba tus reflejos. Espera a que cambie el color y pulsa lo más rápido posible.",
         icon: "⚡",
@@ -214,6 +285,9 @@
       {
         id: "webgl-platforms",
         title: "WebGL Platforms",
+        creator: "Creador de WebGL Platforms",
+        github: "https://github.com",
+        thanks: "Gracias por jugar a Nexus Launcher.",
         category: "Aventura",
         description: "Juego de plataformas 3D en WebGL con físicas para saltar y avanzar por los niveles.",
         icon: "👾",
@@ -227,7 +301,54 @@
     const filters = document.getElementById("filters");
     const modal = document.getElementById("gameModal");
     const frame = document.getElementById("gameFrame");
+    const introScreen = document.getElementById("introScreen");
+    const introCredits = document.getElementById("introCredits");
+    const introThanks = document.getElementById("introThanks");
+    const introGithub = document.getElementById("introGithub");
+    const progressFill = document.getElementById("progressFill");
+    const progressText = document.getElementById("progressText");
+
     let activeCategory = "Todos";
+    let loadingTimer = null;
+
+    function clearIntroTimer() {
+      if (loadingTimer) {
+        clearInterval(loadingTimer);
+        loadingTimer = null;
+      }
+    }
+
+    function startIntro(game, onComplete) {
+      clearIntroTimer();
+      const creatorName = game.creator || "Creador desconocido";
+      const repoUrl = game.github || "https://github.com";
+      const thanksMsg = game.thanks || "Gracias por jugar a Nexus Launcher.";
+
+      introCredits.textContent = `Créditos: ${creatorName} — ${game.title}`;
+      introThanks.textContent = thanksMsg;
+      introGithub.textContent = repoUrl;
+      introGithub.href = repoUrl;
+
+      progressFill.style.width = "0%";
+      progressText.textContent = "0%";
+      introScreen.classList.remove("hidden");
+
+      let pct = 0;
+      loadingTimer = setInterval(() => {
+        pct += 4;
+        if (pct > 100) pct = 100;
+        progressFill.style.width = `${pct}%`;
+        progressText.textContent = `${pct}%`;
+
+        if (pct >= 100) {
+          clearIntroTimer();
+          setTimeout(() => {
+            introScreen.classList.add("hidden");
+            if (typeof onComplete === "function") onComplete();
+          }, 220);
+        }
+      }, 65);
+    }
 
     function renderGames() {
       const term = search.value.trim().toLocaleLowerCase("es");
@@ -293,27 +414,31 @@
 
     function openGame(game) {
       document.getElementById("playingTitle").textContent = game.title.toUpperCase();
-
-      if (game.url) {
-        frame.removeAttribute("srcdoc");
-        frame.src = game.url;
-        modal.classList.add("open");
-        document.body.style.overflow = "hidden";
-        return;
-      }
-
-      const source = document.getElementById(game.template);
-      if (!source) {
-        alert(`No encuentro el código del juego "${game.title}". Revisa el id del template.`);
-        return;
-      }
+      frame.removeAttribute("srcdoc");
       frame.removeAttribute("src");
-      frame.srcdoc = "<!DOCTYPE html>\n" + source.innerHTML;
       modal.classList.add("open");
       document.body.style.overflow = "hidden";
+
+      startIntro(game, () => {
+        if (game.url) {
+          frame.removeAttribute("srcdoc");
+          frame.src = game.url;
+          return;
+        }
+
+        const source = document.getElementById(game.template);
+        if (!source) {
+          alert(`No encuentro el código del juego "${game.title}". Revisa el id del template.`);
+          return;
+        }
+        frame.removeAttribute("src");
+        frame.srcdoc = "<!DOCTYPE html>\n" + source.innerHTML;
+      });
     }
 
     function closeGame() {
+      clearIntroTimer();
+      introScreen.classList.add("hidden");
       modal.classList.remove("open");
       frame.removeAttribute("srcdoc");
       frame.removeAttribute("src");
