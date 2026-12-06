@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nexus Chat — Acceso y Perfil</title>
+  <link rel="stylesheet" href="./css/chat.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./js/supabase-client.js"></script>
+</head>
+<body>
+  <main class="auth-box">
+    <div class="auth-header">
+      <h1>NEXUS CHAT</h1>
+      <a class="back-link" href="../index.html">← Launcher</a>
+    </div>
+
+    <div id="authSection">
+      <div class="tabs">
+        <button type="button" id="tabLogin" class="tab-btn active">Iniciar sesión</button>
+        <button type="button" id="tabRegister" class="tab-btn">Registrarse</button>
+      </div>
+
+      <form id="loginForm">
+        <div class="field">
+          <label for="loginEmail">Correo electrónico</label>
+          <input id="loginEmail" type="email" required autocomplete="email" />
+        </div>
+        <div class="field">
+          <label for="loginPassword">Contraseña</label>
+          <input id="loginPassword" type="password" required autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn">Entrar</button>
+        <button type="button" id="forgotPasswordBtn" class="link-btn">¿Has olvidado tu contraseña?</button>
+      </form>
+
+      <form id="registerForm" class="hidden">
+        <div class="field">
+          <label for="regUsername">Nombre de usuario único</label>
+          <input id="regUsername" type="text" required minlength="3" maxlength="24" autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="regEmail">Correo electrónico</label>
+          <input id="regEmail" type="email" required autocomplete="email" />
+        </div>
+        <div class="field">
+          <label for="regPassword">Contraseña (mín. 6 caracteres)</label>
+          <input id="regPassword" type="password" required minlength="6" autocomplete="new-password" />
+        </div>
+        <button type="submit" class="btn">Crear cuenta</button>
+      </form>
+    </div>
+
+    <section id="sessionSection" class="session-card hidden">
+      <h2>Sesión activa</h2>
+      <img id="avatarPreview" class="avatar-preview hidden" alt="Avatar del usuario" />
+      <p>Usuario: <strong id="sessionUsername">-</strong></p>
+      <p>Correo: <strong id="sessionEmail">-</strong></p>
+      <p>ID: <strong id="sessionId">-</strong></p>
+
+      <form id="profileForm" class="profile-card">
+        <h3>Editar perfil</h3>
+        <div class="field">
+          <label for="profileUsername">Nombre de usuario</label>
+          <input id="profileUsername" type="text" required minlength="3" maxlength="24" />
+        </div>
+        <div class="field">
+          <label for="profileAvatar">URL de avatar (opcional, https://...)</label>
+          <input id="profileAvatar" type="url" placeholder="https://..." />
+        </div>
+        <button type="submit" class="btn">Guardar perfil</button>
+      </form>
+
+      <button type="button" id="logoutBtn" class="btn btn-danger">Cerrar sesión</button>
+    </section>
+
+    <div id="statusMsg" class="status-msg" role="alert"></div>
+  </main>
+
+  <script type="module">
+    import {
+      signUpWithEmail,
+      signInWithEmail,
+      signOutUser,
+      sendPasswordReset,
+      onAuthStateChange,
+      getCurrentSession
+    } from "./js/auth.js";
+    import { getMyProfile, updateMyProfile } from "./js/profile.js";
+
+    const tabLogin = document.getElementById("tabLogin");
+    const tabRegister = document.getElementById("tabRegister");
+    const loginForm = document.getElementById("loginForm");
+    const registerForm = document.getElementById("registerForm");
+    const authSection = document.getElementById("authSection");
+    const sessionSection = document.getElementById("sessionSection");
+    const profileForm = document.getElementById("profileForm");
+    const forgotPasswordBtn = document.getElementById("forgotPasswordBtn");
+    const logoutBtn = document.getElementById("logoutBtn");
+    const statusMsg = document.getElementById("statusMsg");
+    const avatarPreview = document.getElementById("avatarPreview");
+
+    let activeUserId = null;
+
+    function showStatus(text, type = "ok") {
+      statusMsg.textContent = text;
+      statusMsg.className = `status-msg show ${type}`;
+    }
+
+    function setTab(mode) {
+      const isLogin = mode === "login";
+      tabLogin.classList.toggle("active", isLogin);
+      tabRegister.classList.toggle("active", !isLogin);
+      loginForm.classList.toggle("hidden", !isLogin);
+      registerForm.classList.toggle("hidden", isLogin);
+      statusMsg.className = "status-msg";
+    }
+
+    function renderAvatar(url) {
+      if (url) {
+        avatarPreview.src = url;
+        avatarPreview.classList.remove("hidden");
+      } else {
+        avatarPreview.removeAttribute("src");
+        avatarPreview.classList.add("hidden");
+      }
+    }
+
+    async function renderSession(session) {
+      if (session?.user) {
+        activeUserId = session.user.id;
+        authSection.classList.add("hidden");
+        sessionSection.classList.remove("hidden");
+
+        document.getElementById("sessionEmail").textContent = session.user.email || "";
+        document.getElementById("sessionId").textContent = session.user.id;
+
+        const profile = await getMyProfile(session.user.id);
+        const currentUsername = profile?.username || session.user.user_metadata?.username || "usuario";
+        const currentAvatar = profile?.avatar_url || "";
+
+        document.getElementById("sessionUsername").textContent = currentUsername;
+        document.getElementById("profileUsername").value = currentUsername;
+        document.getElementById("profileAvatar").value = currentAvatar;
+        renderAvatar(currentAvatar);
+      } else {
+        activeUserId = null;
+        authSection.classList.remove("hidden");
+        sessionSection.classList.add("hidden");
+        renderAvatar(null);
+      }
+    }
+
+    tabLogin.addEventListener("click", () => setTab("login"));
+    tabRegister.addEventListener("click", () => setTab("register"));
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await signInWithEmail({
+          email: document.getElementById("loginEmail").value,
+          password: document.getElementById("loginPassword").value
+        });
+        showStatus("Has iniciado sesión, pisha.", "ok");
+      } catch (err) {
+        showStatus(err.message || "No se pudo iniciar sesión.", "error");
+      }
+    });
+
+    registerForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const res = await signUpWithEmail({
+          username: document.getElementById("regUsername").value,
+          email: document.getElementById("regEmail").value,
+          password: document.getElementById("regPassword").value
+        });
+        if (res.session) {
+          showStatus("Cuenta creada y sesión iniciada.", "ok");
+        } else {
+          showStatus("Cuenta creada. Revisa tu correo para confirmarla si lo tienes activado.", "ok");
+        }
+      } catch (err) {
+        showStatus(err.message || "Error al registrarse.", "error");
+      }
+    });
+
+    profileForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const updated = await updateMyProfile({
+          userId: activeUserId,
+          username: document.getElementById("profileUsername").value,
+          avatarUrl: document.getElementById("profileAvatar").value
+        });
+        document.getElementById("sessionUsername").textContent = updated.username;
+        document.getElementById("profileUsername").value = updated.username;
+        document.getElementById("profileAvatar").value = updated.avatar_url || "";
+        renderAvatar(updated.avatar_url);
+        showStatus("Perfil actualizado, qué arte.", "ok");
+      } catch (err) {
+        showStatus(err.message || "No se pudo guardar el perfil.", "error");
+      }
+    });
+
+    forgotPasswordBtn.addEventListener("click", async () => {
+      const email = document.getElementById("loginEmail").value;
+      if (!email) {
+        showStatus("Escribe primero tu correo en el campo de correo electrónico.", "error");
+        return;
+      }
+      try {
+        await sendPasswordReset(email);
+        showStatus("Te hemos enviado un correo para restablecer la contraseña.", "ok");
+      } catch (err) {
+        showStatus(err.message || "No se pudo enviar el correo de recuperación.", "error");
+      }
+    });
+
+    logoutBtn.addEventListener("click", async () => {
+      try {
+        await signOutUser();
+        showStatus("Sesión cerrada.", "ok");
+      } catch (err) {
+        showStatus(err.message || "No se pudo cerrar sesión.", "error");
+      }
+    });
+
+    const initialSession = await getCurrentSession();
+    await renderSession(initialSession);
+    onAuthStateChange(renderSession);
+  </script>
+</body>
+</html>
