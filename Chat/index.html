@@ -81,12 +81,10 @@
     const SUPABASE_URL = "https://mtqswaptaygimspteuin.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_rTjB0bKVgqZ0aBTtwhV01g_YQAOjCQm";
 
-    if (!window.nexusSupabase) {
-      const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-      window.nexusSupabase = client;
-      window.supabaseClient = client;
-    }
-    const sb = window.nexusSupabase;
+    const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+    window.nexusSupabase = client;
+    window.supabaseClient = client;
+    const sb = client;
 
     const tabLogin = document.getElementById("tabLogin");
     const tabRegister = document.getElementById("tabRegister");
