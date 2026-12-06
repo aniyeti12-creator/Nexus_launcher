@@ -32,17 +32,28 @@
     .shell { width: min(1180px, calc(100% - 40px)); margin: 0 auto; }
     header {
       height: 76px; display: flex; align-items: center; justify-content: space-between;
-      border-bottom: 1px solid var(--line);
+      border-bottom: 1px solid var(--line); gap: 12px;
     }
-    .brand { display:flex; align-items:center; gap:11px; font-weight:900; letter-spacing:2px; }
+    .brand {
+      display:flex; align-items:center; gap:11px; font-weight:900; letter-spacing:2px;
+      text-decoration:none; color:var(--text);
+    }
     .brand-mark {
       width: 35px; height: 35px; display:grid; place-items:center; border-radius:11px;
       color:#fff; background:linear-gradient(135deg,var(--accent),#4c8cff);
       box-shadow:0 5px 24px rgba(139,105,255,.35); font-size:19px;
     }
     .brand small { display:block; margin-top:2px; color:var(--muted); font-size:9px; letter-spacing:3px; font-weight:700; }
-    .header-right { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:12px; }
+    .header-right { display:flex; align-items:center; gap:14px; color:var(--muted); font-size:12px; }
+    .status-wrap { display:inline-flex; align-items:center; gap:8px; }
     .status-dot { width:7px; height:7px; background:#4ee3a1; border-radius:50%; box-shadow:0 0 12px #4ee3a1; }
+    .chat-link-btn {
+      display:inline-flex; align-items:center; gap:7px; padding:9px 14px; border-radius:11px;
+      text-decoration:none; color:#fff; font-weight:800; font-size:12px;
+      background:linear-gradient(110deg,#8c68f5,#557dff);
+      box-shadow:0 6px 20px rgba(111,100,255,.28); transition:.2s;
+    }
+    .chat-link-btn:hover { transform:translateY(-2px); filter:brightness(1.08); }
     .hero {
       position:relative; overflow:hidden; margin:34px 0 30px; padding:42px;
       min-height:255px; border:1px solid rgba(164,139,255,.22); border-radius:26px;
@@ -157,21 +168,24 @@
 
     @media(max-width:800px) { .grid{grid-template-columns:repeat(2,minmax(0,1fr));} .hero{padding:30px;} }
     @media(max-width:540px) {
-      .shell{width:min(100% - 26px,1180px);} header{height:65px;} .header-right{font-size:0;}
+      .shell{width:min(100% - 26px,1180px);} header{height:65px;} .status-wrap{display:none;}
       .hero{margin-top:20px;padding:25px 21px;min-height:250px;} .grid{grid-template-columns:1fr;gap:12px;}
       .cover{height:155px;} .toolbar{align-items:flex-start;} .search-wrap{width:100%;}
       footer{font-size:10px;} .game-window{height:94vh;}
     }
   </style>
 </head>
-<body>
+<body id="top">
   <div class="shell">
     <header>
-      <div class="brand">
+      <a class="brand" href="#top" title="Ir al menú principal">
         <div class="brand-mark">N</div>
         <div>NEXUS<small>GAME LIBRARY</small></div>
+      </a>
+      <div class="header-right">
+        <span class="status-wrap"><span class="status-dot"></span> TU BIBLIOTECA, TU UNIVERSO</span>
+        <a class="chat-link-btn" href="./Chat/index.html">💬 CHAT</a>
       </div>
-      <div class="header-right"><span class="status-dot"></span> TU BIBLIOTECA, TU UNIVERSO</div>
     </header>
 
     <main>
@@ -206,7 +220,7 @@
 
     <footer>
       <span>© <span id="year"></span> NEXUS LAUNCHER</span>
-      <span>HECHO PARA JUGAR · VERSIÓN 1.0</span>
+      <span>HECHO PARA JUGAR · VERSIÓN 1.5</span>
     </footer>
   </div>
 

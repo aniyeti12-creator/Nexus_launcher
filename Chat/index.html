@@ -3,16 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nexus Chat — Acceso y Perfil</title>
+  <title>Nexus Chat — Acceso y Sala</title>
   <link rel="stylesheet" href="./css/chat.css" />
 </head>
-<body>
-  <main class="auth-box">
-    <div class="auth-header">
-      <h1>NEXUS CHAT</h1>
-      <a class="back-link" href="../index.html">← Launcher</a>
-    </div>
+<body id="top">
+  <header class="chat-topbar">
+    <a class="brand-home" href="../index.html" title="Volver al menú principal">
+      <span class="brand-n">N</span>
+      <span class="brand-label">NEXUS GAME LIBRARY</span>
+    </a>
+    <nav class="nav-links" aria-label="Navegación del chat">
+      <a class="back-link" href="../index.html">← Menú principal</a>
+    </nav>
+  </header>
 
+  <main class="auth-box">
     <div id="authSection">
       <div class="tabs" role="tablist">
         <button type="button" id="tabLogin" class="tab-btn active" role="tab" aria-selected="true">Iniciar sesión</button>
@@ -71,6 +76,10 @@
       </form>
     </section>
   </main>
+
+  <footer class="site-footer">
+    2026 Nexus Launcher. Hecho para jugar versión 1.5
+  </footer>
 
   <script type="module">
     import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -142,7 +151,7 @@
         const password = document.getElementById("registerPassword")?.value || "";
         const res = await signUpWithUsername({ username, email, password });
         if (!res?.session) {
-          setAuthMessage("Cuenta creada. Revisa tu correo si tienes confirmación activada o inicia sesión.", false);
+          setAuthMessage("Cuenta creada. Inicia sesión para entrar.", false);
         }
       } catch (err) {
         setAuthMessage(err?.message || "No se pudo crear la cuenta.", true);
@@ -158,7 +167,7 @@
     function setStatus(text, isError = false) {
       if (!statusEl) return;
       statusEl.textContent = text || "";
-      statusEl.style.color = isError ? "#ff8ca0" : "#7ef9c8";
+      statusEl.style.color = isError ? "#fecaca" : "#a7f3d0";
     }
 
     function formatTime(isoString) {
