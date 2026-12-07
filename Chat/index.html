@@ -60,6 +60,12 @@
         <div class="chat-header">
           <h2>Sala General — Nexus Chat</h2>
           <div class="chat-header-actions">
+            <input
+              type="file"
+              id="avatarFileInput"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              style="display: none;"
+            />
             <button type="button" id="avatarBtn" class="chat-action-btn">Cambiar foto</button>
             <button type="button" id="logoutChatBtn" class="chat-action-btn">Cerrar sesión</button>
           </div>
@@ -100,6 +106,7 @@
 
     const SUPABASE_URL = "https://mtqswaptaygimspteuin.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_rTjB0bKVgqZ0aBTtwhV01g_YQAOjCQm";
+    const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 
     const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
     window.nexusSupabase = client;
@@ -120,6 +127,7 @@
     const statusEl = document.getElementById("chatStatus");
     const logoutBtn = document.getElementById("logoutChatBtn");
     const avatarBtn = document.getElementById("avatarBtn");
+    const avatarFileInput = document.getElementById("avatarFileInput");
 
     function setAuthMessage(text, isError = true) {
       if (!authMessage) return;
@@ -296,28 +304,82 @@
         ?.remove();
     }
 
-    avatarBtn?.addEventListener("click", async () => {
+    function refreshUserAvatars(userId, newAvatarUrl) {
+      for (const [id, msg] of messagesById.entries()) {
+        if (msg.sender_id === userId) {
+          const updated = {
+            ...msg,
+            sender: {
+              ...(msg.sender || {}),
+              avatar_url: newAvatarUrl
+            }
+          };
+          messagesById.set(id, updated);
+          const el = messagesEl?.querySelector(`.chat-msg[data-message-id="${CSS.escape(id)}"]`);
+          if (el) {
+            el.innerHTML = buildMessageInnerHtml(updated);
+          }
+        }
+      }
+    }
+
+    avatarBtn?.addEventListener("click", () => {
       if (!currentUser) return;
-      const url = window.prompt("Pega la URL de tu foto de perfil (o déjalo vacío para quitarla):");
-      if (url === null) return;
-      const trimmed = url.trim();
-      if (trimmed && !/^https?:\/\//i.test(trimmed)) {
-        setStatus("La URL debe empezar por http:// o https://", true);
+      avatarFileInput.value = "";
+      avatarFileInput?.click();
+    });
+
+    avatarFileInput?.addEventListener("change", async (event) => {
+      const file = event.target?.files?.[0];
+      if (!file || !currentUser) return;
+
+      if (!file.type.startsWith("image/")) {
+        setStatus("Elige un archivo de imagen válido (PNG, JPG, WEBP o GIF).", true);
         return;
       }
 
+      if (file.size > MAX_AVATAR_BYTES) {
+        setStatus("La imagen pesa más de 2 MB. Elige una más ligera.", true);
+        return;
+      }
+
+      const extFromName = file.name.split(".").pop()?.toLowerCase() || "png";
+      const safeExt = ["png", "jpg", "jpeg", "webp", "gif"].includes(extFromName) ? extFromName : "png";
+      const filePath = `${currentUser.id}/avatar.${safeExt}`;
+
       try {
-        const { error } = await sb
+        setStatus("Subiendo foto desde tu ordenador...");
+
+        const { error: uploadError } = await sb.storage
+          .from("avatars")
+          .upload(filePath, file, {
+            upsert: true,
+            contentType: file.type
+          });
+
+        if (uploadError) {
+          throw new Error(uploadError.message || "No se pudo subir la imagen.");
+        }
+
+        const { data: publicUrlData } = sb.storage
+          .from("avatars")
+          .getPublicUrl(filePath);
+
+        const finalUrl = `${publicUrlData.publicUrl}?v=${Date.now()}`;
+
+        const { error: profileError } = await sb
           .from("profiles")
-          .update({ avatar_url: trimmed || null })
+          .update({ avatar_url: finalUrl })
           .eq("id", currentUser.id);
 
-        if (error) {
-          throw new Error(error.message || "No se pudo actualizar la foto.");
+        if (profileError) {
+          throw new Error(profileError.message || "No se pudo guardar el avatar en tu perfil.");
         }
-        setStatus("Foto de perfil actualizada. Recarga para verla en mensajes antiguos.");
+
+        refreshUserAvatars(currentUser.id, finalUrl);
+        setStatus("¡Foto de perfil subida y actualizada!");
       } catch (err) {
-        setStatus(err?.message || "Error al guardar la foto.", true);
+        setStatus(err?.message || "Error al subir la foto de perfil.", true);
       }
     });
 
