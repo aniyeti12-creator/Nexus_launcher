@@ -81,12 +81,74 @@ export async function deleteRoom({ slug }) {
   }
 }
 
+export async function fetchReactionsForMessages(messageIds = []) {
+  const sb = getSb();
+  const cleanIds = [...new Set((messageIds || []).filter(Boolean))];
+  if (cleanIds.length === 0) return [];
+
+  const { data, error } = await sb
+    .from("message_reactions")
+    .select("id, message_id, user_id, emoji, created_at")
+    .in("message_id", cleanIds);
+
+  if (error) {
+    throw new Error(error.message || "No se pudieron cargar las reacciones.");
+  }
+
+  return data || [];
+}
+
+export async function toggleMessageReaction({ messageId, userId, emoji }) {
+  const sb = getSb();
+  if (!messageId || !userId || !emoji) {
+    throw new Error("Faltan datos para reaccionar al mensaje.");
+  }
+
+  const { data: existing, error: selectErr } = await sb
+    .from("message_reactions")
+    .select("id")
+    .eq("message_id", messageId)
+    .eq("user_id", userId)
+    .eq("emoji", emoji)
+    .maybeSingle();
+
+  if (selectErr) {
+    throw new Error(selectErr.message || "No se pudo comprobar la reacción.");
+  }
+
+  if (existing?.id) {
+    const { error: delErr } = await sb
+      .from("message_reactions")
+      .delete()
+      .eq("id", existing.id)
+      .eq("user_id", userId);
+
+    if (delErr) {
+      throw new Error(delErr.message || "No se pudo quitar la reacción.");
+    }
+    return { active: false, emoji };
+  }
+
+  const { error: insErr } = await sb
+    .from("message_reactions")
+    .insert({
+      message_id: messageId,
+      user_id: userId,
+      emoji
+    });
+
+  if (insErr) {
+    throw new Error(insErr.message || "No se pudo añadir la reacción.");
+  }
+  return { active: true, emoji };
+}
+
 export async function fetchRecentMessages(room = "general", limit = 50) {
   const sb = getSb();
 
   const { data: messages, error } = await sb
     .from("messages")
-    .select("id, room, sender_id, content, image_url, created_at, edited_at")
+    .select("id, room, sender_id, content, image_url, reply_to_id, reply_preview, created_at, edited_at")
     .eq("room", room)
     .order("created_at", { ascending: true })
     .limit(limit);
@@ -110,22 +172,39 @@ export async function fetchRecentMessages(room = "general", limit = 50) {
     });
   }
 
+  const reactions = await fetchReactionsForMessages(rows.map((m) => m.id));
+  const reactionsByMessageId = new Map();
+  reactions.forEach((r) => {
+    const list = reactionsByMessageId.get(r.message_id) || [];
+    list.push(r);
+    reactionsByMessageId.set(r.message_id, list);
+  });
+
   return rows.map((m) => ({
     ...m,
-    sender: profilesById.get(m.sender_id) || null
+    sender: profilesById.get(m.sender_id) || null,
+    reactions: reactionsByMessageId.get(m.id) || []
   }));
 }
 
-export async function sendMessage({ room = "general", senderId, content, imageUrl = null }) {
+export async function sendMessage({
+  room = "general",
+  senderId,
+  content,
+  imageUrl = null,
+  replyToId = null,
+  replyPreview = null
+}) {
   const sb = getSb();
   const cleanContent = String(content || "").trim();
   const cleanImage = imageUrl ? String(imageUrl).trim() : null;
+  const cleanReplyPreview = replyPreview ? String(replyPreview).trim().slice(0, 140) : null;
 
   if (!senderId) {
     throw new Error("Sesión no válida para enviar mensajes.");
   }
   if (!cleanContent && !cleanImage) {
-    throw new Error("Escribe un mensaje o adjunta una foto.");
+    throw new Error("Escribe una palabra, un mensaje o adjunta una foto.");
   }
 
   const { data, error } = await sb
@@ -134,9 +213,11 @@ export async function sendMessage({ room = "general", senderId, content, imageUr
       room,
       sender_id: senderId,
       content: cleanContent || (cleanImage ? "[Foto]" : ""),
-      image_url: cleanImage
+      image_url: cleanImage,
+      reply_to_id: replyToId || null,
+      reply_preview: cleanReplyPreview
     })
-    .select("id, room, sender_id, content, image_url, created_at, edited_at")
+    .select("id, room, sender_id, content, image_url, reply_to_id, reply_preview, created_at, edited_at")
     .single();
 
   if (error) {
@@ -151,7 +232,8 @@ export async function sendMessage({ room = "general", senderId, content, imageUr
 
   return {
     ...data,
-    sender: profile || null
+    sender: profile || null,
+    reactions: []
   };
 }
 
@@ -174,7 +256,7 @@ export async function updateMessage({ messageId, senderId, content }) {
     })
     .eq("id", messageId)
     .eq("sender_id", senderId)
-    .select("id, room, sender_id, content, image_url, created_at, edited_at")
+    .select("id, room, sender_id, content, image_url, reply_to_id, reply_preview, created_at, edited_at")
     .single();
 
   if (error) {
@@ -232,7 +314,8 @@ export function subscribeToRoomMessages(room = "general", handlers = {}) {
         if (typeof callbacks.onInsert === "function") {
           callbacks.onInsert({
             ...row,
-            sender
+            sender,
+            reactions: []
           });
         }
       }
@@ -263,6 +346,34 @@ export function subscribeToRoomMessages(room = "general", handlers = {}) {
         const oldRow = payload?.old;
         if (oldRow?.id && typeof callbacks.onDelete === "function") {
           callbacks.onDelete(oldRow.id);
+        }
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "message_reactions"
+      },
+      (payload) => {
+        const row = payload?.new;
+        if (row && typeof callbacks.onReactionInsert === "function") {
+          callbacks.onReactionInsert(row);
+        }
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "DELETE",
+        schema: "public",
+        table: "message_reactions"
+      },
+      (payload) => {
+        const oldRow = payload?.old;
+        if (oldRow && typeof callbacks.onReactionDelete === "function") {
+          callbacks.onReactionDelete(oldRow);
         }
       }
     )

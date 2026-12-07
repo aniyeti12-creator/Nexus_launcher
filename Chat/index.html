@@ -81,6 +81,12 @@
         <div id="roomsBar" class="rooms-bar" aria-label="Salas de chat"></div>
 
         <div id="chatMessages" class="chat-messages"></div>
+
+        <div id="replyComposeBanner" class="reply-compose-banner" style="display: none;">
+          <span id="replyComposeText"></span>
+          <button type="button" id="cancelReplyBtn" class="chat-action-btn">✕ Cancelar</button>
+        </div>
+
         <div id="chatStatus" class="chat-status"></div>
 
         <form id="chatForm" class="chat-form">
@@ -95,7 +101,7 @@
             id="chatInput"
             type="text"
             maxlength="1000"
-            placeholder="Escribe un mensaje en esta sala..."
+            placeholder="Escribe una palabra o mensaje..."
             autocomplete="off"
           />
           <button type="submit">Enviar</button>
@@ -119,6 +125,7 @@
       sendMessage,
       updateMessage,
       deleteMessage,
+      toggleMessageReaction,
       subscribeToRoomMessages
     } from "./js/chat.js";
     import { getBlockedUserIds, blockUser, reportUser } from "./js/safety.js";
@@ -127,6 +134,7 @@
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_rTjB0bKVgqZ0aBTtwhV01g_YQAOjCQm";
     const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
     const MAX_CHAT_IMAGE_BYTES = 4 * 1024 * 1024;
+    const QUICK_EMOJIS = ["👍", "😂", "🔥", "❤️", "😮", "👏"];
 
     const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
     window.nexusSupabase = client;
@@ -147,6 +155,9 @@
     const createRoomBtn = document.getElementById("createRoomBtn");
     const adminHeaderTag = document.getElementById("adminHeaderTag");
     const messagesEl = document.getElementById("chatMessages");
+    const replyBannerEl = document.getElementById("replyComposeBanner");
+    const replyBannerTextEl = document.getElementById("replyComposeText");
+    const cancelReplyBtn = document.getElementById("cancelReplyBtn");
     const formEl = document.getElementById("chatForm");
     const inputEl = document.getElementById("chatInput");
     const pickChatImageBtn = document.getElementById("pickChatImageBtn");
@@ -165,6 +176,8 @@
     let unsubscribeRoom = null;
     let chatInitialized = false;
     let pendingChatImageUrl = null;
+    let activeReplyTarget = null;
+    let openEmojiPickerMsgId = null;
     const renderedIds = new Set();
     const messagesById = new Map();
 
@@ -223,6 +236,21 @@
       statusEl.style.color = isError ? "#fecaca" : "#a7f3d0";
     }
 
+    function setReplyTarget(target) {
+      activeReplyTarget = target || null;
+      if (!replyBannerEl || !replyBannerTextEl) return;
+      if (!activeReplyTarget) {
+        replyBannerEl.style.display = "none";
+        replyBannerTextEl.textContent = "";
+        return;
+      }
+      replyBannerEl.style.display = "flex";
+      replyBannerTextEl.textContent = `Reacción a @${activeReplyTarget.username}: "${activeReplyTarget.snippet}"`;
+      inputEl?.focus();
+    }
+
+    cancelReplyBtn?.addEventListener("click", () => setReplyTarget(null));
+
     function formatTime(isoString) {
       try {
         return new Date(isoString).toLocaleTimeString("es-ES", {
@@ -248,7 +276,9 @@
       if (activeRoomObj) {
         if (roomHeadingTitle) roomHeadingTitle.textContent = `# ${activeRoomObj.name}`;
         if (roomHeadingDesc) roomHeadingDesc.textContent = activeRoomObj.description || `Sala #${activeRoomObj.slug}`;
-        if (inputEl) inputEl.placeholder = `Escribe un mensaje en #${activeRoomObj.name}...`;
+        if (inputEl && !activeReplyTarget) {
+          inputEl.placeholder = `Escribe una palabra o mensaje en #${activeRoomObj.name}...`;
+        }
       }
 
       roomsList.forEach((room) => {
@@ -270,6 +300,8 @@
       if (!slug) return;
       currentRoomSlug = slug;
       pendingChatImageUrl = null;
+      openEmojiPickerMsgId = null;
+      setReplyTarget(null);
       renderedIds.clear();
       messagesById.clear();
       if (messagesEl) messagesEl.innerHTML = "";
@@ -288,7 +320,9 @@
         unsubscribeRoom = subscribeToRoomMessages(currentRoomSlug, {
           onInsert: (incomingMsg) => renderMessage(incomingMsg),
           onUpdate: (updatedRow) => applyRemoteUpdate(updatedRow),
-          onDelete: (deletedId) => removeMessageElement(deletedId)
+          onDelete: (deletedId) => removeMessageElement(deletedId),
+          onReactionInsert: (reactionRow) => applyRemoteReactionInsert(reactionRow),
+          onReactionDelete: (reactionRow) => applyRemoteReactionDelete(reactionRow)
         });
         setStatus("");
       } catch (err) {
@@ -355,6 +389,38 @@
       return `<span class="chat-msg__avatar-fallback">${initial}</span>`;
     }
 
+    function buildReactionsHtml(msg) {
+      const list = Array.isArray(msg.reactions) ? msg.reactions : [];
+      const grouped = new Map();
+
+      list.forEach((r) => {
+        if (!r?.emoji) return;
+        const entry = grouped.get(r.emoji) || { count: 0, mine: false };
+        entry.count += 1;
+        if (currentUser && r.user_id === currentUser.id) {
+          entry.mine = true;
+        }
+        grouped.set(r.emoji, entry);
+      });
+
+      const chips = [...grouped.entries()]
+        .map(
+          ([emoji, info]) =>
+            `<button type="button" class="reaction-chip ${info.mine ? "is-mine" : ""}" data-action="toggle-emoji" data-message-id="${escapeText(msg.id)}" data-emoji="${escapeText(emoji)}">${escapeText(emoji)} <span>${info.count}</span></button>`
+        )
+        .join("");
+
+      const picker =
+        openEmojiPickerMsgId === msg.id
+          ? `<div class="emoji-picker-popover">${QUICK_EMOJIS.map(
+              (em) =>
+                `<button type="button" class="emoji-choice-btn" data-action="toggle-emoji" data-message-id="${escapeText(msg.id)}" data-emoji="${escapeText(em)}">${em}</button>`
+            ).join("")}</div>`
+          : "";
+
+      return `${chips ? `<div class="chat-msg__reactions">${chips}</div>` : ""}${picker}`;
+    }
+
     function buildMessageInnerHtml(msg) {
       const isMine = currentUser && msg.sender_id === currentUser.id;
       const username = msg.sender?.username || "usuario";
@@ -363,15 +429,16 @@
       const editedTag = msg.edited_at ? `<span class="chat-msg__time">(editado)</span>` : "";
       const adminTag = senderIsAdmin ? `<span class="admin-badge">ADMIN</span>` : "";
 
-      const canEdit = isMine;
-      const canDelete = isMine || isAdmin;
+      const reactWordBtn = `<button type="button" class="chat-action-btn" data-action="reply-word" data-message-id="${escapeText(msg.id)}" title="Reaccionar con palabra o mensaje">↩ Reaccionar</button>`;
+      const reactEmojiBtn = `<button type="button" class="chat-action-btn" data-action="open-emoji" data-message-id="${escapeText(msg.id)}" title="Reaccionar con emoji">😊 Emoji</button>`;
 
-      const editBtn = canEdit
+      const editBtn = isMine
         ? `<button type="button" class="chat-action-btn" data-action="edit" data-message-id="${escapeText(msg.id)}">Editar</button>`
         : "";
-      const deleteBtn = canDelete
-        ? `<button type="button" class="chat-action-btn chat-action-btn--danger" data-action="delete" data-message-id="${escapeText(msg.id)}">Eliminar</button>`
-        : "";
+      const deleteBtn =
+        isMine || isAdmin
+          ? `<button type="button" class="chat-action-btn chat-action-btn--danger" data-action="delete" data-message-id="${escapeText(msg.id)}">Eliminar</button>`
+          : "";
 
       const modBtns =
         !isMine && currentUser
@@ -389,10 +456,9 @@
         `
           : "";
 
-      const actionsBlock =
-        editBtn || deleteBtn || modBtns
-          ? `<div class="chat-msg__actions">${editBtn}${deleteBtn}${modBtns}</div>`
-          : "";
+      const replyTagHtml = msg.reply_preview
+        ? `<div class="chat-msg__reply-tag"><strong>Reacción a mensaje:</strong> "${escapeText(msg.reply_preview)}"</div>`
+        : "";
 
       const cleanImg = String(msg.image_url || "").trim();
       const imageHtml = /^https?:\/\//i.test(cleanImg)
@@ -408,10 +474,12 @@
             <span class="chat-msg__time">${escapeText(formatTime(msg.created_at))}</span>
             ${editedTag}
           </div>
-          ${actionsBlock}
+          <div class="chat-msg__actions">${reactWordBtn}${reactEmojiBtn}${editBtn}${deleteBtn}${modBtns}</div>
         </div>
+        ${replyTagHtml}
         <p class="chat-msg__text">${escapeText(msg.content)}</p>
         ${imageHtml}
+        ${buildReactionsHtml(msg)}
       `;
     }
 
@@ -419,23 +487,30 @@
       if (!msg || !msg.id) return;
       if (blockedIds.has(msg.sender_id)) return;
 
-      messagesById.set(msg.id, msg);
+      const prev = messagesById.get(msg.id);
+      const merged = {
+        ...(prev || {}),
+        ...msg,
+        sender: msg.sender || prev?.sender || null,
+        reactions: Array.isArray(msg.reactions) ? msg.reactions : (prev?.reactions || [])
+      };
+      messagesById.set(msg.id, merged);
 
       const existing = messagesEl?.querySelector(`.chat-msg[data-message-id="${CSS.escape(msg.id)}"]`);
       if (existing) {
-        existing.innerHTML = buildMessageInnerHtml(msg);
+        existing.innerHTML = buildMessageInnerHtml(merged);
         return;
       }
 
       if (renderedIds.has(msg.id)) return;
       renderedIds.add(msg.id);
 
-      const isMine = currentUser && msg.sender_id === currentUser.id;
+      const isMine = currentUser && merged.sender_id === currentUser.id;
       const article = document.createElement("article");
       article.className = `chat-msg ${isMine ? "chat-msg--mine" : ""}`;
-      article.dataset.messageId = msg.id;
-      article.dataset.senderId = msg.sender_id;
-      article.innerHTML = buildMessageInnerHtml(msg);
+      article.dataset.messageId = merged.id;
+      article.dataset.senderId = merged.sender_id;
+      article.innerHTML = buildMessageInnerHtml(merged);
 
       messagesEl?.appendChild(article);
       if (messagesEl) {
@@ -445,13 +520,7 @@
 
     function applyRemoteUpdate(updatedRow) {
       if (!updatedRow || !updatedRow.id) return;
-      const prev = messagesById.get(updatedRow.id);
-      const merged = {
-        ...(prev || {}),
-        ...updatedRow,
-        sender: prev?.sender || null
-      };
-      renderMessage(merged);
+      renderMessage(updatedRow);
     }
 
     function removeMessageElement(messageId) {
@@ -461,6 +530,31 @@
       messagesEl
         ?.querySelector(`.chat-msg[data-message-id="${CSS.escape(messageId)}"]`)
         ?.remove();
+    }
+
+    function applyRemoteReactionInsert(reactionRow) {
+      if (!reactionRow?.message_id) return;
+      const msg = messagesById.get(reactionRow.message_id);
+      if (!msg) return;
+      const list = Array.isArray(msg.reactions) ? [...msg.reactions] : [];
+      const exists = list.some(
+        (r) =>
+          (reactionRow.id && r.id === reactionRow.id) ||
+          (r.user_id === reactionRow.user_id && r.emoji === reactionRow.emoji)
+      );
+      if (!exists) list.push(reactionRow);
+      renderMessage({ ...msg, reactions: list });
+    }
+
+    function applyRemoteReactionDelete(reactionRow) {
+      if (!reactionRow?.message_id) return;
+      const msg = messagesById.get(reactionRow.message_id);
+      if (!msg) return;
+      const list = (msg.reactions || []).filter((r) => {
+        if (reactionRow.id && r.id) return r.id !== reactionRow.id;
+        return !(r.user_id === reactionRow.user_id && r.emoji === reactionRow.emoji);
+      });
+      renderMessage({ ...msg, reactions: list });
     }
 
     function refreshUserAvatars(userId, newAvatarUrl) {
@@ -563,7 +657,7 @@
 
         const { data: publicUrlData } = sb.storage.from("chat-images").getPublicUrl(filePath);
         pendingChatImageUrl = publicUrlData.publicUrl;
-        setStatus("Foto lista. Escribe un texto opcional o pulsa Enviar.");
+        setStatus("Foto lista. Escribe tu palabra/mensaje o pulsa Enviar.");
       } catch (err) {
         setStatus(err?.message || "No se pudo subir la foto.", true);
       }
@@ -635,6 +729,51 @@
       if (!btn || !currentUser) return;
 
       const action = btn.dataset.action;
+
+      if (action === "reply-word") {
+        const messageId = btn.dataset.messageId;
+        const targetMsg = messagesById.get(messageId);
+        if (!targetMsg) return;
+        const targetName = targetMsg.sender?.username || "usuario";
+        const snippet = String(targetMsg.content || "[Foto]").slice(0, 80);
+        setReplyTarget({
+          id: targetMsg.id,
+          username: targetName,
+          snippet: `@${targetName}: ${snippet}`
+        });
+        return;
+      }
+
+      if (action === "open-emoji") {
+        const messageId = btn.dataset.messageId;
+        openEmojiPickerMsgId = openEmojiPickerMsgId === messageId ? null : messageId;
+        const msg = messagesById.get(messageId);
+        if (msg) renderMessage(msg);
+        return;
+      }
+
+      if (action === "toggle-emoji") {
+        const messageId = btn.dataset.messageId;
+        const emoji = btn.dataset.emoji;
+        if (!messageId || !emoji) return;
+
+        try {
+          const res = await toggleMessageReaction({
+            messageId,
+            userId: currentUser.id,
+            emoji
+          });
+          openEmojiPickerMsgId = null;
+          if (res.active) {
+            applyRemoteReactionInsert({ message_id: messageId, user_id: currentUser.id, emoji });
+          } else {
+            applyRemoteReactionDelete({ message_id: messageId, user_id: currentUser.id, emoji });
+          }
+        } catch (err) {
+          setStatus(err?.message || "No se pudo actualizar la reacción.", true);
+        }
+        return;
+      }
 
       if (action === "edit") {
         const messageId = btn.dataset.messageId;
@@ -778,10 +917,13 @@
           room: currentRoomSlug,
           senderId: currentUser.id,
           content: text,
-          imageUrl: pendingChatImageUrl
+          imageUrl: pendingChatImageUrl,
+          replyToId: activeReplyTarget?.id || null,
+          replyPreview: activeReplyTarget?.snippet || null
         });
         if (inputEl) inputEl.value = "";
         pendingChatImageUrl = null;
+        setReplyTarget(null);
         setStatus("");
       } catch (err) {
         setStatus(err?.message || "Error al enviar el mensaje.", true);
