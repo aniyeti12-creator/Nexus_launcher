@@ -89,7 +89,13 @@
   <script type="module">
     import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
     import { signUpWithUsername, signInWithEmail, signOutUser } from "./js/auth.js";
-    import { fetchRecentMessages, sendMessage, subscribeToRoomMessages } from "./js/chat.js";
+    import {
+      fetchRecentMessages,
+      sendMessage,
+      updateMessage,
+      deleteMessage,
+      subscribeToRoomMessages
+    } from "./js/chat.js";
     import { getBlockedUserIds, blockUser, reportUser } from "./js/safety.js";
 
     const SUPABASE_URL = "https://mtqswaptaygimspteuin.supabase.co";
@@ -169,6 +175,7 @@
     let unsubscribeRoom = null;
     let chatInitialized = false;
     const renderedIds = new Set();
+    const messagesById = new Map();
 
     function setStatus(text, isError = false) {
       if (!statusEl) return;
@@ -202,46 +209,91 @@
       return `<span class="chat-msg__avatar-fallback">${initial}</span>`;
     }
 
-    function renderMessage(msg) {
-      if (!msg || !msg.id) return;
-      if (renderedIds.has(msg.id)) return;
-      if (blockedIds.has(msg.sender_id)) return;
-
-      renderedIds.add(msg.id);
-
+    function buildMessageInnerHtml(msg) {
       const isMine = currentUser && msg.sender_id === currentUser.id;
       const username = msg.sender?.username || "usuario";
       const avatarHtml = buildAvatarHtml(msg.sender?.avatar_url, username);
+      const editedTag = msg.edited_at ? `<span class="chat-msg__time">(editado)</span>` : "";
 
-      const article = document.createElement("article");
-      article.className = `chat-msg ${isMine ? "chat-msg--mine" : ""}`;
-      article.dataset.senderId = msg.sender_id;
+      const mineActions = isMine
+        ? `
+          <button type="button" class="chat-action-btn" data-action="edit" data-message-id="${escapeText(msg.id)}">Editar</button>
+          <button type="button" class="chat-action-btn chat-action-btn--danger" data-action="delete" data-message-id="${escapeText(msg.id)}">Eliminar</button>
+        `
+        : "";
 
-      article.innerHTML = `
+      const otherActions =
+        !isMine && currentUser
+          ? `
+          <button type="button" class="chat-action-btn chat-action-btn--danger" data-action="block" data-user-id="${escapeText(msg.sender_id)}" data-username="${escapeText(username)}">Bloquear</button>
+          <button type="button" class="chat-action-btn" data-action="report" data-user-id="${escapeText(msg.sender_id)}" data-message-id="${escapeText(msg.id)}" data-username="${escapeText(username)}">Denunciar</button>
+        `
+          : "";
+
+      const actionsBlock = mineActions || otherActions
+        ? `<div class="chat-msg__actions">${mineActions}${otherActions}</div>`
+        : "";
+
+      return `
         <div class="chat-msg__top">
           <div class="chat-msg__author-wrap">
             ${avatarHtml}
             <span class="chat-msg__author">${escapeText(username)}</span>
             <span class="chat-msg__time">${escapeText(formatTime(msg.created_at))}</span>
+            ${editedTag}
           </div>
-          ${
-            !isMine && currentUser
-              ? `
-            <div class="chat-msg__actions">
-              <button type="button" class="chat-action-btn chat-action-btn--danger" data-action="block" data-user-id="${escapeText(msg.sender_id)}" data-username="${escapeText(username)}">Bloquear</button>
-              <button type="button" class="chat-action-btn" data-action="report" data-user-id="${escapeText(msg.sender_id)}" data-message-id="${escapeText(msg.id)}" data-username="${escapeText(username)}">Denunciar</button>
-            </div>
-          `
-              : ""
-          }
+          ${actionsBlock}
         </div>
         <p class="chat-msg__text">${escapeText(msg.content)}</p>
       `;
+    }
+
+    function renderMessage(msg) {
+      if (!msg || !msg.id) return;
+      if (blockedIds.has(msg.sender_id)) return;
+
+      messagesById.set(msg.id, msg);
+
+      const existing = messagesEl?.querySelector(`.chat-msg[data-message-id="${CSS.escape(msg.id)}"]`);
+      if (existing) {
+        existing.innerHTML = buildMessageInnerHtml(msg);
+        return;
+      }
+
+      if (renderedIds.has(msg.id)) return;
+      renderedIds.add(msg.id);
+
+      const isMine = currentUser && msg.sender_id === currentUser.id;
+      const article = document.createElement("article");
+      article.className = `chat-msg ${isMine ? "chat-msg--mine" : ""}`;
+      article.dataset.messageId = msg.id;
+      article.dataset.senderId = msg.sender_id;
+      article.innerHTML = buildMessageInnerHtml(msg);
 
       messagesEl?.appendChild(article);
       if (messagesEl) {
         messagesEl.scrollTop = messagesEl.scrollHeight;
       }
+    }
+
+    function applyRemoteUpdate(updatedRow) {
+      if (!updatedRow || !updatedRow.id) return;
+      const prev = messagesById.get(updatedRow.id);
+      const merged = {
+        ...(prev || {}),
+        ...updatedRow,
+        sender: prev?.sender || null
+      };
+      renderMessage(merged);
+    }
+
+    function removeMessageElement(messageId) {
+      if (!messageId) return;
+      messagesById.delete(messageId);
+      renderedIds.delete(messageId);
+      messagesEl
+        ?.querySelector(`.chat-msg[data-message-id="${CSS.escape(messageId)}"]`)
+        ?.remove();
     }
 
     avatarBtn?.addEventListener("click", async () => {
@@ -293,8 +345,10 @@
         const initialMessages = await fetchRecentMessages("general", 50);
         initialMessages.forEach(renderMessage);
 
-        unsubscribeRoom = subscribeToRoomMessages("general", (incomingMsg) => {
-          renderMessage(incomingMsg);
+        unsubscribeRoom = subscribeToRoomMessages("general", {
+          onInsert: (incomingMsg) => renderMessage(incomingMsg),
+          onUpdate: (updatedRow) => applyRemoteUpdate(updatedRow),
+          onDelete: (deletedId) => removeMessageElement(deletedId)
         });
       } catch (err) {
         setStatus(err?.message || "Error al cargar los mensajes.", true);
@@ -306,10 +360,58 @@
       if (!btn || !currentUser) return;
 
       const action = btn.dataset.action;
-      const targetUserId = btn.dataset.userId;
-      const targetUsername = btn.dataset.username || "este usuario";
+
+      if (action === "edit") {
+        const messageId = btn.dataset.messageId;
+        const currentMsg = messagesById.get(messageId);
+        if (!currentMsg || currentMsg.sender_id !== currentUser.id) return;
+
+        const nextText = window.prompt("Edita tu mensaje:", currentMsg.content || "");
+        if (nextText === null) return;
+        const cleanText = nextText.trim();
+        if (!cleanText) {
+          setStatus("El mensaje no puede quedar vacío.", true);
+          return;
+        }
+
+        try {
+          setStatus("Guardando edición...");
+          const updated = await updateMessage({
+            messageId,
+            senderId: currentUser.id,
+            content: cleanText
+          });
+          applyRemoteUpdate(updated);
+          setStatus("Mensaje editado.");
+        } catch (err) {
+          setStatus(err?.message || "No se pudo editar el mensaje.", true);
+        }
+      }
+
+      if (action === "delete") {
+        const messageId = btn.dataset.messageId;
+        const currentMsg = messagesById.get(messageId);
+        if (!currentMsg || currentMsg.sender_id !== currentUser.id) return;
+
+        const ok = window.confirm("¿Seguro que quieres eliminar este mensaje? Se borrará de la sala.");
+        if (!ok) return;
+
+        try {
+          setStatus("Eliminando mensaje...");
+          await deleteMessage({
+            messageId,
+            senderId: currentUser.id
+          });
+          removeMessageElement(messageId);
+          setStatus("Mensaje eliminado.");
+        } catch (err) {
+          setStatus(err?.message || "No se pudo eliminar el mensaje.", true);
+        }
+      }
 
       if (action === "block") {
+        const targetUserId = btn.dataset.userId;
+        const targetUsername = btn.dataset.username || "este usuario";
         const ok = window.confirm(`¿Seguro que quieres bloquear a @${targetUsername}? Ya no verás sus mensajes.`);
         if (!ok) return;
 
@@ -326,6 +428,8 @@
       }
 
       if (action === "report") {
+        const targetUserId = btn.dataset.userId;
+        const targetUsername = btn.dataset.username || "este usuario";
         const reason = window.prompt(`¿Por qué denuncias a @${targetUsername}? (mínimo 3 caracteres)`);
         if (!reason) return;
 

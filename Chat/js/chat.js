@@ -11,7 +11,7 @@ export async function fetchRecentMessages(room = "general", limit = 50) {
 
   const { data: messages, error } = await sb
     .from("messages")
-    .select("id, room, sender_id, content, created_at")
+    .select("id, room, sender_id, content, created_at, edited_at")
     .eq("room", room)
     .order("created_at", { ascending: true })
     .limit(limit);
@@ -59,7 +59,7 @@ export async function sendMessage({ room = "general", senderId, content }) {
       sender_id: senderId,
       content: cleanContent
     })
-    .select("id, room, sender_id, content, created_at")
+    .select("id, room, sender_id, content, created_at, edited_at")
     .single();
 
   if (error) {
@@ -78,8 +78,56 @@ export async function sendMessage({ room = "general", senderId, content }) {
   };
 }
 
-export function subscribeToRoomMessages(room = "general", onMessage) {
+export async function updateMessage({ messageId, senderId, content }) {
   const sb = getSb();
+  const cleanContent = String(content || "").trim();
+
+  if (!messageId || !senderId) {
+    throw new Error("Faltan datos para editar el mensaje.");
+  }
+  if (!cleanContent) {
+    throw new Error("El mensaje editado no puede estar vacío.");
+  }
+
+  const { data, error } = await sb
+    .from("messages")
+    .update({
+      content: cleanContent,
+      edited_at: new Date().toISOString()
+    })
+    .eq("id", messageId)
+    .eq("sender_id", senderId)
+    .select("id, room, sender_id, content, created_at, edited_at")
+    .single();
+
+  if (error) {
+    throw new Error(error.message || "No se pudo editar el mensaje.");
+  }
+
+  return data;
+}
+
+export async function deleteMessage({ messageId, senderId }) {
+  const sb = getSb();
+
+  if (!messageId || !senderId) {
+    throw new Error("Faltan datos para eliminar el mensaje.");
+  }
+
+  const { error } = await sb
+    .from("messages")
+    .delete()
+    .eq("id", messageId)
+    .eq("sender_id", senderId);
+
+  if (error) {
+    throw new Error(error.message || "No se pudo eliminar el mensaje.");
+  }
+}
+
+export function subscribeToRoomMessages(room = "general", handlers = {}) {
+  const sb = getSb();
+  const callbacks = typeof handlers === "function" ? { onInsert: handlers } : handlers;
 
   const channel = sb
     .channel(`room-${room}-${Date.now()}`)
@@ -105,11 +153,40 @@ export function subscribeToRoomMessages(room = "general", onMessage) {
           sender = profile || null;
         }
 
-        if (typeof onMessage === "function") {
-          onMessage({
+        if (typeof callbacks.onInsert === "function") {
+          callbacks.onInsert({
             ...row,
             sender
           });
+        }
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "UPDATE",
+        schema: "public",
+        table: "messages",
+        filter: `room=eq.${room}`
+      },
+      (payload) => {
+        const row = payload?.new;
+        if (row && typeof callbacks.onUpdate === "function") {
+          callbacks.onUpdate(row);
+        }
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "DELETE",
+        schema: "public",
+        table: "messages"
+      },
+      (payload) => {
+        const oldRow = payload?.old;
+        if (oldRow?.id && typeof callbacks.onDelete === "function") {
+          callbacks.onDelete(oldRow.id);
         }
       }
     )
