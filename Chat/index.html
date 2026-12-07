@@ -58,7 +58,7 @@
 
       <section id="chatRoomSection" class="chat-shell" style="display: none;">
         <div class="chat-header">
-          <h2>Sala General — Nexus Chat</h2>
+          <h2>Sala General — Nexus Chat <span id="adminHeaderTag" class="admin-badge" style="display: none;">ADMIN</span></h2>
           <div class="chat-header-actions">
             <input
               type="file"
@@ -76,6 +76,13 @@
 
         <form id="chatForm" class="chat-form">
           <input
+            type="file"
+            id="chatImageInput"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            style="display: none;"
+          />
+          <button type="button" id="pickChatImageBtn" class="chat-action-btn" title="Adjuntar foto">📷 Foto</button>
+          <input
             id="chatInput"
             type="text"
             maxlength="1000"
@@ -88,7 +95,7 @@
     </main>
 
     <footer class="site-footer">
-      2026 Nexus Launcher. Hecho para jugar versión 1.5
+      2026 Nexus Launcher. Hecho para jugar versión 1.5.1
     </footer>
   </div>
 
@@ -107,6 +114,7 @@
     const SUPABASE_URL = "https://mtqswaptaygimspteuin.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_rTjB0bKVgqZ0aBTtwhV01g_YQAOjCQm";
     const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+    const MAX_CHAT_IMAGE_BYTES = 4 * 1024 * 1024;
 
     const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
     window.nexusSupabase = client;
@@ -121,13 +129,26 @@
     const authMessage = document.getElementById("authMessage");
 
     const chatSectionEl = document.getElementById("chatRoomSection");
+    const adminHeaderTag = document.getElementById("adminHeaderTag");
     const messagesEl = document.getElementById("chatMessages");
     const formEl = document.getElementById("chatForm");
     const inputEl = document.getElementById("chatInput");
+    const pickChatImageBtn = document.getElementById("pickChatImageBtn");
+    const chatImageInput = document.getElementById("chatImageInput");
     const statusEl = document.getElementById("chatStatus");
     const logoutBtn = document.getElementById("logoutChatBtn");
     const avatarBtn = document.getElementById("avatarBtn");
     const avatarFileInput = document.getElementById("avatarFileInput");
+
+    let currentUser = null;
+    let currentProfile = null;
+    let isAdmin = false;
+    let blockedIds = new Set();
+    let unsubscribeRoom = null;
+    let chatInitialized = false;
+    let pendingChatImageUrl = null;
+    const renderedIds = new Set();
+    const messagesById = new Map();
 
     function setAuthMessage(text, isError = true) {
       if (!authMessage) return;
@@ -178,13 +199,6 @@
       }
     });
 
-    let currentUser = null;
-    let blockedIds = new Set();
-    let unsubscribeRoom = null;
-    let chatInitialized = false;
-    const renderedIds = new Set();
-    const messagesById = new Map();
-
     function setStatus(text, isError = false) {
       if (!statusEl) return;
       statusEl.textContent = text || "";
@@ -220,26 +234,45 @@
     function buildMessageInnerHtml(msg) {
       const isMine = currentUser && msg.sender_id === currentUser.id;
       const username = msg.sender?.username || "usuario";
+      const senderIsAdmin = msg.sender?.role === "admin";
       const avatarHtml = buildAvatarHtml(msg.sender?.avatar_url, username);
       const editedTag = msg.edited_at ? `<span class="chat-msg__time">(editado)</span>` : "";
+      const adminTag = senderIsAdmin ? `<span class="admin-badge">ADMIN</span>` : "";
 
-      const mineActions = isMine
-        ? `
-          <button type="button" class="chat-action-btn" data-action="edit" data-message-id="${escapeText(msg.id)}">Editar</button>
-          <button type="button" class="chat-action-btn chat-action-btn--danger" data-action="delete" data-message-id="${escapeText(msg.id)}">Eliminar</button>
-        `
+      const canEdit = isMine;
+      const canDelete = isMine || isAdmin;
+
+      const editBtn = canEdit
+        ? `<button type="button" class="chat-action-btn" data-action="edit" data-message-id="${escapeText(msg.id)}">Editar</button>`
+        : "";
+      const deleteBtn = canDelete
+        ? `<button type="button" class="chat-action-btn chat-action-btn--danger" data-action="delete" data-message-id="${escapeText(msg.id)}">Eliminar</button>`
         : "";
 
-      const otherActions =
+      const modBtns =
         !isMine && currentUser
           ? `
           <button type="button" class="chat-action-btn chat-action-btn--danger" data-action="block" data-user-id="${escapeText(msg.sender_id)}" data-username="${escapeText(username)}">Bloquear</button>
           <button type="button" class="chat-action-btn" data-action="report" data-user-id="${escapeText(msg.sender_id)}" data-message-id="${escapeText(msg.id)}" data-username="${escapeText(username)}">Denunciar</button>
+          ${
+            isAdmin
+              ? `
+            <button type="button" class="chat-action-btn" data-action="mute" data-user-id="${escapeText(msg.sender_id)}" data-username="${escapeText(username)}">Silenciar</button>
+            <button type="button" class="chat-action-btn chat-action-btn--danger" data-action="ban" data-user-id="${escapeText(msg.sender_id)}" data-username="${escapeText(username)}">Banear cuenta</button>
+          `
+              : ""
+          }
         `
           : "";
 
-      const actionsBlock = mineActions || otherActions
-        ? `<div class="chat-msg__actions">${mineActions}${otherActions}</div>`
+      const actionsBlock =
+        editBtn || deleteBtn || modBtns
+          ? `<div class="chat-msg__actions">${editBtn}${deleteBtn}${modBtns}</div>`
+          : "";
+
+      const cleanImg = String(msg.image_url || "").trim();
+      const imageHtml = /^https?:\/\//i.test(cleanImg)
+        ? `<img class="chat-msg__image" src="${escapeText(cleanImg)}" alt="Foto enviada por ${escapeText(username)}" loading="lazy" />`
         : "";
 
       return `
@@ -247,12 +280,14 @@
           <div class="chat-msg__author-wrap">
             ${avatarHtml}
             <span class="chat-msg__author">${escapeText(username)}</span>
+            ${adminTag}
             <span class="chat-msg__time">${escapeText(formatTime(msg.created_at))}</span>
             ${editedTag}
           </div>
           ${actionsBlock}
         </div>
         <p class="chat-msg__text">${escapeText(msg.content)}</p>
+        ${imageHtml}
       `;
     }
 
@@ -334,12 +369,11 @@
       if (!file || !currentUser) return;
 
       if (!file.type.startsWith("image/")) {
-        setStatus("Elige un archivo de imagen válido (PNG, JPG, WEBP o GIF).", true);
+        setStatus("Elige una imagen válida (PNG, JPG, WEBP o GIF).", true);
         return;
       }
-
       if (file.size > MAX_AVATAR_BYTES) {
-        setStatus("La imagen pesa más de 2 MB. Elige una más ligera.", true);
+        setStatus("La foto de perfil no puede superar 2 MB.", true);
         return;
       }
 
@@ -348,23 +382,14 @@
       const filePath = `${currentUser.id}/avatar.${safeExt}`;
 
       try {
-        setStatus("Subiendo foto desde tu ordenador...");
-
+        setStatus("Subiendo foto de perfil...");
         const { error: uploadError } = await sb.storage
           .from("avatars")
-          .upload(filePath, file, {
-            upsert: true,
-            contentType: file.type
-          });
+          .upload(filePath, file, { upsert: true, contentType: file.type });
 
-        if (uploadError) {
-          throw new Error(uploadError.message || "No se pudo subir la imagen.");
-        }
+        if (uploadError) throw new Error(uploadError.message);
 
-        const { data: publicUrlData } = sb.storage
-          .from("avatars")
-          .getPublicUrl(filePath);
-
+        const { data: publicUrlData } = sb.storage.from("avatars").getPublicUrl(filePath);
         const finalUrl = `${publicUrlData.publicUrl}?v=${Date.now()}`;
 
         const { error: profileError } = await sb
@@ -372,22 +397,89 @@
           .update({ avatar_url: finalUrl })
           .eq("id", currentUser.id);
 
-        if (profileError) {
-          throw new Error(profileError.message || "No se pudo guardar el avatar en tu perfil.");
-        }
+        if (profileError) throw new Error(profileError.message);
 
         refreshUserAvatars(currentUser.id, finalUrl);
-        setStatus("¡Foto de perfil subida y actualizada!");
+        setStatus("¡Foto de perfil actualizada!");
       } catch (err) {
         setStatus(err?.message || "Error al subir la foto de perfil.", true);
       }
     });
+
+    pickChatImageBtn?.addEventListener("click", () => {
+      if (!currentUser) return;
+      chatImageInput.value = "";
+      chatImageInput?.click();
+    });
+
+    chatImageInput?.addEventListener("change", async (event) => {
+      const file = event.target?.files?.[0];
+      if (!file || !currentUser) return;
+
+      if (!file.type.startsWith("image/")) {
+        setStatus("Solo puedes enviar imágenes (PNG, JPG, WEBP o GIF).", true);
+        return;
+      }
+      if (file.size > MAX_CHAT_IMAGE_BYTES) {
+        setStatus("La imagen del chat pesa más de 4 MB.", true);
+        return;
+      }
+
+      const extFromName = file.name.split(".").pop()?.toLowerCase() || "png";
+      const safeExt = ["png", "jpg", "jpeg", "webp", "gif"].includes(extFromName) ? extFromName : "png";
+      const filePath = `${currentUser.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+
+      try {
+        setStatus("Subiendo foto al chat...");
+        const { error: uploadError } = await sb.storage
+          .from("chat-images")
+          .upload(filePath, file, { upsert: false, contentType: file.type });
+
+        if (uploadError) throw new Error(uploadError.message);
+
+        const { data: publicUrlData } = sb.storage.from("chat-images").getPublicUrl(filePath);
+        pendingChatImageUrl = publicUrlData.publicUrl;
+        setStatus("Foto lista. Escribe un texto opcional o pulsa Enviar.");
+      } catch (err) {
+        setStatus(err?.message || "No se pudo subir la foto.", true);
+      }
+    });
+
+    async function loadCurrentProfile(user) {
+      if (!user) {
+        currentProfile = null;
+        isAdmin = false;
+        if (adminHeaderTag) adminHeaderTag.style.display = "none";
+        return null;
+      }
+
+      const { data: profile } = await sb
+        .from("profiles")
+        .select("id, username, avatar_url, role, is_banned, muted_until")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      currentProfile = profile || null;
+      isAdmin = currentProfile?.role === "admin" && !currentProfile?.is_banned;
+      if (adminHeaderTag) {
+        adminHeaderTag.style.display = isAdmin ? "inline-flex" : "none";
+      }
+      return currentProfile;
+    }
 
     async function initChatForUser(user) {
       currentUser = user;
       if (!user) {
         if (authSection) authSection.style.display = "block";
         if (chatSectionEl) chatSectionEl.style.display = "none";
+        return;
+      }
+
+      const profile = await loadCurrentProfile(user);
+      if (profile?.is_banned) {
+        if (authSection) authSection.style.display = "block";
+        if (chatSectionEl) chatSectionEl.style.display = "none";
+        setAuthMessage("Tu cuenta está suspendida / baneada en Nexus Chat.", true);
         return;
       }
 
@@ -453,21 +545,61 @@
       if (action === "delete") {
         const messageId = btn.dataset.messageId;
         const currentMsg = messagesById.get(messageId);
-        if (!currentMsg || currentMsg.sender_id !== currentUser.id) return;
+        if (!currentMsg) return;
+        if (currentMsg.sender_id !== currentUser.id && !isAdmin) return;
 
-        const ok = window.confirm("¿Seguro que quieres eliminar este mensaje? Se borrará de la sala.");
+        const ok = window.confirm("¿Seguro que quieres eliminar este mensaje?");
         if (!ok) return;
 
         try {
           setStatus("Eliminando mensaje...");
-          await deleteMessage({
-            messageId,
-            senderId: currentUser.id
-          });
+          await deleteMessage({ messageId });
           removeMessageElement(messageId);
           setStatus("Mensaje eliminado.");
         } catch (err) {
           setStatus(err?.message || "No se pudo eliminar el mensaje.", true);
+        }
+      }
+
+      if (action === "mute" && isAdmin) {
+        const targetUserId = btn.dataset.userId;
+        const targetUsername = btn.dataset.username || "usuario";
+        const minsRaw = window.prompt(`¿Cuántos minutos quieres silenciar a @${targetUsername}? (0 para quitar silencio)`, "10");
+        if (minsRaw === null) return;
+        const mins = Number(minsRaw);
+        if (Number.isNaN(mins) || mins < 0) {
+          setStatus("Introduce un número válido de minutos.", true);
+          return;
+        }
+
+        try {
+          const mutedUntil = mins === 0 ? null : new Date(Date.now() + mins * 60000).toISOString();
+          const { error } = await sb
+            .from("profiles")
+            .update({ muted_until: mutedUntil })
+            .eq("id", targetUserId);
+          if (error) throw new Error(error.message);
+          setStatus(mins === 0 ? `Silencio quitado a @${targetUsername}.` : `@${targetUsername} silenciado ${mins} min.`);
+        } catch (err) {
+          setStatus(err?.message || "No se pudo silenciar al usuario.", true);
+        }
+      }
+
+      if (action === "ban" && isAdmin) {
+        const targetUserId = btn.dataset.userId;
+        const targetUsername = btn.dataset.username || "usuario";
+        const reason = window.prompt(`Motivo del baneo de cuenta de @${targetUsername}:`, "Incumplimiento de normas");
+        if (reason === null) return;
+
+        try {
+          const { error } = await sb
+            .from("profiles")
+            .update({ is_banned: true, banned_reason: reason.trim() || "Baneado por administración" })
+            .eq("id", targetUserId);
+          if (error) throw new Error(error.message);
+          setStatus(`Cuenta de @${targetUsername} bloqueada/baneada.`);
+        } catch (err) {
+          setStatus(err?.message || "No se pudo banear la cuenta.", true);
         }
       }
 
@@ -517,16 +649,18 @@
       }
 
       const text = inputEl?.value || "";
-      if (!text.trim()) return;
+      if (!text.trim() && !pendingChatImageUrl) return;
 
       try {
-        setStatus("Comprobando y enviando mensaje...");
+        setStatus("Enviando mensaje...");
         await sendMessage({
           room: "general",
           senderId: currentUser.id,
-          content: text
+          content: text,
+          imageUrl: pendingChatImageUrl
         });
         if (inputEl) inputEl.value = "";
+        pendingChatImageUrl = null;
         setStatus("");
       } catch (err) {
         setStatus(err?.message || "Error al enviar el mensaje.", true);

@@ -11,7 +11,7 @@ export async function fetchRecentMessages(room = "general", limit = 50) {
 
   const { data: messages, error } = await sb
     .from("messages")
-    .select("id, room, sender_id, content, created_at, edited_at")
+    .select("id, room, sender_id, content, image_url, created_at, edited_at")
     .eq("room", room)
     .order("created_at", { ascending: true })
     .limit(limit);
@@ -27,7 +27,7 @@ export async function fetchRecentMessages(room = "general", limit = 50) {
   if (senderIds.length > 0) {
     const { data: profiles } = await sb
       .from("profiles")
-      .select("id, username, avatar_url")
+      .select("id, username, avatar_url, role")
       .in("id", senderIds);
 
     (profiles || []).forEach((p) => {
@@ -41,15 +41,16 @@ export async function fetchRecentMessages(room = "general", limit = 50) {
   }));
 }
 
-export async function sendMessage({ room = "general", senderId, content }) {
+export async function sendMessage({ room = "general", senderId, content, imageUrl = null }) {
   const sb = getSb();
   const cleanContent = String(content || "").trim();
+  const cleanImage = imageUrl ? String(imageUrl).trim() : null;
 
   if (!senderId) {
     throw new Error("Sesión no válida para enviar mensajes.");
   }
-  if (!cleanContent) {
-    throw new Error("El mensaje no puede estar vacío.");
+  if (!cleanContent && !cleanImage) {
+    throw new Error("Escribe un mensaje o adjunta una foto.");
   }
 
   const { data, error } = await sb
@@ -57,9 +58,10 @@ export async function sendMessage({ room = "general", senderId, content }) {
     .insert({
       room,
       sender_id: senderId,
-      content: cleanContent
+      content: cleanContent || (cleanImage ? "[Foto]" : ""),
+      image_url: cleanImage
     })
-    .select("id, room, sender_id, content, created_at, edited_at")
+    .select("id, room, sender_id, content, image_url, created_at, edited_at")
     .single();
 
   if (error) {
@@ -68,7 +70,7 @@ export async function sendMessage({ room = "general", senderId, content }) {
 
   const { data: profile } = await sb
     .from("profiles")
-    .select("id, username, avatar_url")
+    .select("id, username, avatar_url, role")
     .eq("id", senderId)
     .maybeSingle();
 
@@ -97,7 +99,7 @@ export async function updateMessage({ messageId, senderId, content }) {
     })
     .eq("id", messageId)
     .eq("sender_id", senderId)
-    .select("id, room, sender_id, content, created_at, edited_at")
+    .select("id, room, sender_id, content, image_url, created_at, edited_at")
     .single();
 
   if (error) {
@@ -107,18 +109,17 @@ export async function updateMessage({ messageId, senderId, content }) {
   return data;
 }
 
-export async function deleteMessage({ messageId, senderId }) {
+export async function deleteMessage({ messageId }) {
   const sb = getSb();
 
-  if (!messageId || !senderId) {
-    throw new Error("Faltan datos para eliminar el mensaje.");
+  if (!messageId) {
+    throw new Error("Falta el identificador del mensaje.");
   }
 
   const { error } = await sb
     .from("messages")
     .delete()
-    .eq("id", messageId)
-    .eq("sender_id", senderId);
+    .eq("id", messageId);
 
   if (error) {
     throw new Error(error.message || "No se pudo eliminar el mensaje.");
@@ -147,7 +148,7 @@ export function subscribeToRoomMessages(room = "general", handlers = {}) {
         if (row.sender_id) {
           const { data: profile } = await sb
             .from("profiles")
-            .select("id, username, avatar_url")
+            .select("id, username, avatar_url, role")
             .eq("id", row.sender_id)
             .maybeSingle();
           sender = profile || null;
