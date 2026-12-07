@@ -165,6 +165,11 @@
     .progress-text {
       margin-top:10px; font-size:11px; color:#929bb3; letter-spacing:1px;
     }
+    .retry-btn {
+      display:none; margin-top:14px; border:1px solid rgba(72,216,255,.45); border-radius:10px;
+      padding:8px 14px; color:#fff; background:#171d2d; font-size:11px; font-weight:700;
+    }
+    .retry-btn.visible { display:inline-block; }
 
     @media(max-width:800px) { .grid{grid-template-columns:repeat(2,minmax(0,1fr));} .hero{padding:30px;} }
     @media(max-width:540px) {
@@ -220,11 +225,11 @@
 
     <footer>
       <span>© <span id="year"></span> NEXUS LAUNCHER</span>
-      <span>HECHO PARA JUGAR · VERSIÓN 1.5</span>
+      <span>HECHO PARA JUGAR · VERSIÓN 1.5.1</span>
     </footer>
   </div>
 
-  <div class="modal" id="gameModal" role="dialog" aria-modal="true" aria-label="Ventana del juego">
+  <div class="modal" id="gameModal" role="dialog" aria-modal="true" aria-labelledby="playingTitle">
     <div class="game-window">
       <div class="game-bar">
         <strong id="playingTitle">NEXUS PLAYER</strong>
@@ -232,7 +237,7 @@
       </div>
       <div class="stage">
         <div class="intro-screen" id="introScreen">
-          <div class="intro-badge">CARGANDO PARTIDA</div>
+          <div class="intro-badge" id="introBadge">CARGANDO PARTIDA</div>
           <p class="intro-credits" id="introCredits">Créditos: Creador — Juego</p>
           <p class="intro-thanks" id="introThanks">Gracias por jugar a Nexus Launcher.</p>
           <a class="intro-link" id="introGithub" href="https://github.com" target="_blank" rel="noopener noreferrer">https://github.com</a>
@@ -240,6 +245,7 @@
             <div class="progress-fill" id="progressFill"></div>
           </div>
           <div class="progress-text" id="progressText">0%</div>
+          <button type="button" class="retry-btn" id="retryGameBtn">REINTENTAR CARGA</button>
         </div>
         <iframe id="gameFrame" title="Juego" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms" allow="fullscreen; pointer-lock; camera; microphone; gamepad"></iframe>
       </div>
@@ -252,7 +258,7 @@
         id: "redline",
         title: "Redline",
         creator: "Creador de Redline",
-        github: "https://github.com/search?q=redline+game+html5",
+        github: "https://github.com/topics/redline-game",
         thanks: "Gracias por jugar a Nexus Launcher.",
         category: "Acción",
         description: "Carreras, drift, arcade, derby, drag y F1 con garaje y tuneo.",
@@ -263,7 +269,7 @@
       {
         id: "blockstrike-local",
         title: "Blockstrike Local",
-        creator: "Adaptación local para Nexus",
+        creator: "mfehric (adaptación local para Nexus)",
         github: "https://github.com/mfehric/blockstrike",
         thanks: "Gracias por jugar a Nexus Launcher.",
         category: "Acción",
@@ -300,7 +306,7 @@
         id: "neon-reflex",
         title: "Neon Reflex",
         creator: "Nexus Launcher",
-        github: "https://github.com",
+        github: "https://github.com/aniyeti12-creator/Nexus_launcher",
         thanks: "Gracias por jugar a Nexus Launcher.",
         category: "Arcade",
         description: "Pon a prueba tus reflejos. Espera a que cambie el color y pulsa lo más rápido posible.",
@@ -312,7 +318,7 @@
         id: "webgl-platforms",
         title: "WebGL Platforms",
         creator: "Creador de WebGL Platforms",
-        github: "https://github.com",
+        github: "https://github.com/topics/webgl-platformer",
         thanks: "Gracias por jugar a Nexus Launcher.",
         category: "Aventura",
         description: "Juego de plataformas 3D en WebGL con físicas para saltar y avanzar por los niveles.",
@@ -326,26 +332,48 @@
     const search = document.getElementById("search");
     const filters = document.getElementById("filters");
     const modal = document.getElementById("gameModal");
+    const closeGameBtn = document.getElementById("closeGame");
     const frame = document.getElementById("gameFrame");
     const introScreen = document.getElementById("introScreen");
+    const introBadge = document.getElementById("introBadge");
     const introCredits = document.getElementById("introCredits");
     const introThanks = document.getElementById("introThanks");
     const introGithub = document.getElementById("introGithub");
     const progressFill = document.getElementById("progressFill");
     const progressText = document.getElementById("progressText");
+    const retryGameBtn = document.getElementById("retryGameBtn");
 
     let activeCategory = "Todos";
     let loadingTimer = null;
+    let loadTimeoutTimer = null;
+    let currentGame = null;
+    let lastTriggerBtn = null;
 
-    function clearIntroTimer() {
+    function clearIntroTimers() {
       if (loadingTimer) {
         clearInterval(loadingTimer);
         loadingTimer = null;
       }
+      if (loadTimeoutTimer) {
+        clearTimeout(loadTimeoutTimer);
+        loadTimeoutTimer = null;
+      }
+    }
+
+    function showLoadError(message) {
+      clearIntroTimers();
+      introScreen.classList.remove("hidden");
+      introBadge.textContent = "ERROR DE CARGA";
+      introThanks.textContent = message;
+      progressText.textContent = "—";
+      retryGameBtn.classList.add("visible");
     }
 
     function startIntro(game, onComplete) {
-      clearIntroTimer();
+      clearIntroTimers();
+      retryGameBtn.classList.remove("visible");
+      introBadge.textContent = "CARGANDO PARTIDA";
+
       const creatorName = game.creator || "Creador desconocido";
       const repoUrl = game.github || "https://github.com";
       const thanksMsg = game.thanks || "Gracias por jugar a Nexus Launcher.";
@@ -367,14 +395,61 @@
         progressText.textContent = `${pct}%`;
 
         if (pct >= 100) {
-          clearIntroTimer();
+          clearIntroTimerOnly();
           setTimeout(() => {
-            introScreen.classList.add("hidden");
             if (typeof onComplete === "function") onComplete();
           }, 220);
         }
       }, 65);
     }
+
+    function clearIntroTimerOnly() {
+      if (loadingTimer) {
+        clearInterval(loadingTimer);
+        loadingTimer = null;
+      }
+    }
+
+    function mountGameSource(game) {
+      if (game.url) {
+        frame.removeAttribute("srcdoc");
+        frame.src = game.url;
+
+        loadTimeoutTimer = setTimeout(() => {
+          showLoadError("El juego está tardando más de lo normal o no se ha encontrado el archivo.");
+        }, 9000);
+        return;
+      }
+
+      const source = document.getElementById(game.template);
+      if (!source) {
+        showLoadError(`No se ha encontrado la plantilla "${game.template}" para "${game.title}".`);
+        return;
+      }
+
+      frame.removeAttribute("src");
+      frame.srcdoc = "<!DOCTYPE html>\n" + source.innerHTML;
+      introScreen.classList.add("hidden");
+    }
+
+    frame.addEventListener("load", () => {
+      if (!currentGame || !currentGame.url) return;
+      if (loadTimeoutTimer) {
+        clearTimeout(loadTimeoutTimer);
+        loadTimeoutTimer = null;
+      }
+      introScreen.classList.add("hidden");
+    });
+
+    frame.addEventListener("error", () => {
+      if (!currentGame) return;
+      showLoadError("Ha ocurrido un error al cargar el reproductor del juego.");
+    });
+
+    retryGameBtn.addEventListener("click", () => {
+      if (!currentGame) return;
+      startIntro(currentGame, () => mountGameSource(currentGame));
+    });
 
     function renderGames() {
       const term = search.value.trim().toLocaleLowerCase("es");
@@ -430,7 +505,7 @@
         play.className = "play-btn";
         play.type = "button";
         play.textContent = "JUGAR AHORA →";
-        play.addEventListener("click", () => openGame(game));
+        play.addEventListener("click", (ev) => openGame(game, ev.currentTarget));
 
         body.append(top, desc, play);
         card.append(cover, body);
@@ -438,37 +513,32 @@
       });
     }
 
-    function openGame(game) {
+    function openGame(game, triggerEl = null) {
+      currentGame = game;
+      lastTriggerBtn = triggerEl || document.activeElement;
       document.getElementById("playingTitle").textContent = game.title.toUpperCase();
       frame.removeAttribute("srcdoc");
       frame.removeAttribute("src");
       modal.classList.add("open");
       document.body.style.overflow = "hidden";
+      closeGameBtn.focus();
 
-      startIntro(game, () => {
-        if (game.url) {
-          frame.removeAttribute("srcdoc");
-          frame.src = game.url;
-          return;
-        }
-
-        const source = document.getElementById(game.template);
-        if (!source) {
-          alert(`No encuentro el código del juego "${game.title}". Revisa el id del template.`);
-          return;
-        }
-        frame.removeAttribute("src");
-        frame.srcdoc = "<!DOCTYPE html>\n" + source.innerHTML;
-      });
+      startIntro(game, () => mountGameSource(game));
     }
 
     function closeGame() {
-      clearIntroTimer();
+      clearIntroTimers();
+      currentGame = null;
+      retryGameBtn.classList.remove("visible");
       introScreen.classList.add("hidden");
       modal.classList.remove("open");
       frame.removeAttribute("srcdoc");
       frame.removeAttribute("src");
       document.body.style.overflow = "";
+      if (lastTriggerBtn && typeof lastTriggerBtn.focus === "function") {
+        lastTriggerBtn.focus();
+      }
+      lastTriggerBtn = null;
     }
 
     function showAbout() {
@@ -483,7 +553,7 @@
       filters.querySelectorAll(".filter").forEach(item => item.classList.toggle("active", item === button));
       renderGames();
     });
-    document.getElementById("closeGame").addEventListener("click", closeGame);
+    closeGameBtn.addEventListener("click", closeGame);
     modal.addEventListener("click", event => { if (event.target === modal) closeGame(); });
     document.addEventListener("keydown", event => { if (event.key === "Escape" && modal.classList.contains("open")) closeGame(); });
     document.getElementById("year").textContent = new Date().getFullYear();
