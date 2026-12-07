@@ -6,6 +6,81 @@ function getSb() {
   return client;
 }
 
+export function slugifyRoomName(name) {
+  return String(name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32);
+}
+
+export async function fetchRooms() {
+  const sb = getSb();
+  const { data, error } = await sb
+    .from("rooms")
+    .select("slug, name, description, created_by, is_default, created_at")
+    .order("is_default", { ascending: false })
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    throw new Error(error.message || "No se pudieron cargar las salas.");
+  }
+
+  return data || [];
+}
+
+export async function createRoom({ name, description = "", createdBy }) {
+  const sb = getSb();
+  const cleanName = String(name || "").trim().slice(0, 32);
+  const cleanDesc = String(description || "").trim().slice(0, 120);
+  const slug = slugifyRoomName(cleanName);
+
+  if (!createdBy) {
+    throw new Error("Sesión no válida para crear una sala.");
+  }
+  if (cleanName.length < 2 || slug.length < 2) {
+    throw new Error("El nombre de la sala debe tener al menos 2 caracteres válidos.");
+  }
+
+  const { data, error } = await sb
+    .from("rooms")
+    .insert({
+      slug,
+      name: cleanName,
+      description: cleanDesc,
+      created_by: createdBy,
+      is_default: false
+    })
+    .select("slug, name, description, created_by, is_default, created_at")
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("Ya existe una sala con ese nombre o código.");
+    }
+    throw new Error(error.message || "No se pudo crear la sala.");
+  }
+
+  return data;
+}
+
+export async function deleteRoom({ slug }) {
+  const sb = getSb();
+  if (!slug) throw new Error("Falta el identificador de la sala.");
+
+  const { error } = await sb
+    .from("rooms")
+    .delete()
+    .eq("slug", slug)
+    .eq("is_default", false);
+
+  if (error) {
+    throw new Error(error.message || "No se pudo eliminar la sala.");
+  }
+}
+
 export async function fetchRecentMessages(room = "general", limit = 50) {
   const sb = getSb();
 

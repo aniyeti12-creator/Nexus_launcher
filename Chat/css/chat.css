@@ -220,10 +220,26 @@ body {
   flex-wrap: wrap;
 }
 
+.chat-header__title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .chat-header h2 {
   margin: 0;
   font-size: 20px;
   font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chat-room-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
 }
 
 .admin-badge {
@@ -245,6 +261,51 @@ body {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.rooms-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.room-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.room-pill.active {
+  color: #ffffff;
+  border-color: rgba(124, 92, 255, 0.7);
+  background: linear-gradient(135deg, rgba(124, 92, 255, 0.45), rgba(56, 189, 248, 0.28));
+}
+
+.room-pill__del {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  padding: 0 2px;
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.room-pill__del:hover {
+  opacity: 1;
+  color: #fecaca;
 }
 
 .chat-messages {

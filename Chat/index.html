@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nexus Chat — Acceso y Sala</title>
+  <title>Nexus Chat — Salas</title>
   <link rel="stylesheet" href="./css/chat.css" />
 </head>
 <body id="top">
@@ -58,8 +58,15 @@
 
       <section id="chatRoomSection" class="chat-shell" style="display: none;">
         <div class="chat-header">
-          <h2>Sala General — Nexus Chat <span id="adminHeaderTag" class="admin-badge" style="display: none;">ADMIN</span></h2>
+          <div class="chat-header__title-wrap">
+            <h2>
+              <span id="roomHeadingTitle"># General</span>
+              <span id="adminHeaderTag" class="admin-badge" style="display: none;">ADMIN</span>
+            </h2>
+            <p id="roomHeadingDesc" class="chat-room-desc">Conversación general de la comunidad de Nexus.</p>
+          </div>
           <div class="chat-header-actions">
+            <button type="button" id="createRoomBtn" class="chat-action-btn">+ Nueva sala</button>
             <input
               type="file"
               id="avatarFileInput"
@@ -70,6 +77,8 @@
             <button type="button" id="logoutChatBtn" class="chat-action-btn">Cerrar sesión</button>
           </div>
         </div>
+
+        <div id="roomsBar" class="rooms-bar" aria-label="Salas de chat"></div>
 
         <div id="chatMessages" class="chat-messages"></div>
         <div id="chatStatus" class="chat-status"></div>
@@ -86,7 +95,7 @@
             id="chatInput"
             type="text"
             maxlength="1000"
-            placeholder="Escribe un mensaje en la sala general..."
+            placeholder="Escribe un mensaje en esta sala..."
             autocomplete="off"
           />
           <button type="submit">Enviar</button>
@@ -103,6 +112,9 @@
     import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
     import { signUpWithUsername, signInWithEmail, signOutUser } from "./js/auth.js";
     import {
+      fetchRooms,
+      createRoom,
+      deleteRoom,
       fetchRecentMessages,
       sendMessage,
       updateMessage,
@@ -129,6 +141,10 @@
     const authMessage = document.getElementById("authMessage");
 
     const chatSectionEl = document.getElementById("chatRoomSection");
+    const roomHeadingTitle = document.getElementById("roomHeadingTitle");
+    const roomHeadingDesc = document.getElementById("roomHeadingDesc");
+    const roomsBarEl = document.getElementById("roomsBar");
+    const createRoomBtn = document.getElementById("createRoomBtn");
     const adminHeaderTag = document.getElementById("adminHeaderTag");
     const messagesEl = document.getElementById("chatMessages");
     const formEl = document.getElementById("chatForm");
@@ -144,6 +160,8 @@
     let currentProfile = null;
     let isAdmin = false;
     let blockedIds = new Set();
+    let roomsList = [];
+    let currentRoomSlug = "general";
     let unsubscribeRoom = null;
     let chatInitialized = false;
     let pendingChatImageUrl = null;
@@ -221,6 +239,112 @@
       div.textContent = String(value ?? "");
       return div.innerHTML;
     }
+
+    function renderRoomsBar() {
+      if (!roomsBarEl) return;
+      roomsBarEl.innerHTML = "";
+
+      const activeRoomObj = roomsList.find((r) => r.slug === currentRoomSlug) || roomsList[0];
+      if (activeRoomObj) {
+        if (roomHeadingTitle) roomHeadingTitle.textContent = `# ${activeRoomObj.name}`;
+        if (roomHeadingDesc) roomHeadingDesc.textContent = activeRoomObj.description || `Sala #${activeRoomObj.slug}`;
+        if (inputEl) inputEl.placeholder = `Escribe un mensaje en #${activeRoomObj.name}...`;
+      }
+
+      roomsList.forEach((room) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `room-pill ${room.slug === currentRoomSlug ? "active" : ""}`;
+        btn.dataset.roomSlug = room.slug;
+
+        const canDeleteRoom = !room.is_default && currentUser && (room.created_by === currentUser.id || isAdmin);
+        btn.innerHTML = `
+          <span># ${escapeText(room.name)}</span>
+          ${canDeleteRoom ? `<span class="room-pill__del" data-delete-room="${escapeText(room.slug)}" title="Eliminar sala">✕</span>` : ""}
+        `;
+        roomsBarEl.appendChild(btn);
+      });
+    }
+
+    async function switchRoom(slug) {
+      if (!slug) return;
+      currentRoomSlug = slug;
+      pendingChatImageUrl = null;
+      renderedIds.clear();
+      messagesById.clear();
+      if (messagesEl) messagesEl.innerHTML = "";
+      renderRoomsBar();
+
+      if (unsubscribeRoom) {
+        unsubscribeRoom();
+        unsubscribeRoom = null;
+      }
+
+      try {
+        setStatus(`Entrando en #${slug}...`);
+        const rows = await fetchRecentMessages(currentRoomSlug, 50);
+        rows.forEach(renderMessage);
+
+        unsubscribeRoom = subscribeToRoomMessages(currentRoomSlug, {
+          onInsert: (incomingMsg) => renderMessage(incomingMsg),
+          onUpdate: (updatedRow) => applyRemoteUpdate(updatedRow),
+          onDelete: (deletedId) => removeMessageElement(deletedId)
+        });
+        setStatus("");
+      } catch (err) {
+        setStatus(err?.message || "No se pudo cargar la sala.", true);
+      }
+    }
+
+    roomsBarEl?.addEventListener("click", async (event) => {
+      const delTrigger = event.target.closest("[data-delete-room]");
+      if (delTrigger) {
+        event.stopPropagation();
+        const slugToDel = delTrigger.dataset.deleteRoom;
+        if (!slugToDel) return;
+        const ok = window.confirm(`¿Seguro que quieres eliminar la sala #${slugToDel}?`);
+        if (!ok) return;
+
+        try {
+          await deleteRoom({ slug: slugToDel });
+          roomsList = roomsList.filter((r) => r.slug !== slugToDel);
+          const nextSlug = currentRoomSlug === slugToDel ? "general" : currentRoomSlug;
+          await switchRoom(nextSlug);
+          setStatus(`Sala #${slugToDel} eliminada.`);
+        } catch (err) {
+          setStatus(err?.message || "No se pudo eliminar la sala.", true);
+        }
+        return;
+      }
+
+      const pill = event.target.closest("button[data-room-slug]");
+      if (!pill) return;
+      const nextSlug = pill.dataset.roomSlug;
+      if (nextSlug && nextSlug !== currentRoomSlug) {
+        await switchRoom(nextSlug);
+      }
+    });
+
+    createRoomBtn?.addEventListener("click", async () => {
+      if (!currentUser) return;
+      const roomName = window.prompt("Nombre de la nueva sala (ej: Minecraft, Clips, Música):");
+      if (!roomName) return;
+      const roomDesc = window.prompt("Descripción corta de la sala (opcional):", "") ?? "";
+
+      try {
+        setStatus("Creando sala...");
+        const created = await createRoom({
+          name: roomName,
+          description: roomDesc,
+          createdBy: currentUser.id
+        });
+        roomsList.push(created);
+        await switchRoom(created.slug);
+        setStatus(`¡Sala #${created.name} creada!`);
+      } catch (err) {
+        setStatus(err?.message || "No se pudo crear la sala.", true);
+      }
+    });
 
     function buildAvatarHtml(avatarUrl, username) {
       const initial = escapeText((username || "U").trim().charAt(0).toUpperCase() || "U");
@@ -496,16 +620,13 @@
       chatInitialized = true;
 
       try {
-        const initialMessages = await fetchRecentMessages("general", 50);
-        initialMessages.forEach(renderMessage);
-
-        unsubscribeRoom = subscribeToRoomMessages("general", {
-          onInsert: (incomingMsg) => renderMessage(incomingMsg),
-          onUpdate: (updatedRow) => applyRemoteUpdate(updatedRow),
-          onDelete: (deletedId) => removeMessageElement(deletedId)
-        });
+        roomsList = await fetchRooms();
+        const initialSlug = roomsList.some((r) => r.slug === "general")
+          ? "general"
+          : (roomsList[0]?.slug || "general");
+        await switchRoom(initialSlug);
       } catch (err) {
-        setStatus(err?.message || "Error al cargar los mensajes.", true);
+        setStatus(err?.message || "Error al cargar las salas o mensajes.", true);
       }
     }
 
@@ -654,7 +775,7 @@
       try {
         setStatus("Enviando mensaje...");
         await sendMessage({
-          room: "general",
+          room: currentRoomSlug,
           senderId: currentUser.id,
           content: text,
           imageUrl: pendingChatImageUrl
