@@ -14,6 +14,7 @@
         <span class="brand-label">NEXUS GAME LIBRARY</span>
       </a>
       <nav class="nav-links" aria-label="Navegación del chat">
+        <a class="back-link" href="../About/index.html">Sobre nosotros</a>
         <a class="back-link" href="../index.html">← Menú principal</a>
       </nav>
     </header>
@@ -110,7 +111,7 @@
     </main>
 
     <footer class="site-footer">
-      2026 Nexus Launcher. Hecho para jugar versión 1.5.1
+      2026 Nexus Launcher. Hecho para jugar versión 1.6
     </footer>
   </div>
 
@@ -824,22 +825,24 @@
       if (action === "mute" && isAdmin) {
         const targetUserId = btn.dataset.userId;
         const targetUsername = btn.dataset.username || "usuario";
-        const minsRaw = window.prompt(`¿Cuántos minutos quieres silenciar a @${targetUsername}? (0 para quitar silencio)`, "10");
-        if (minsRaw === null) return;
-        const mins = Number(minsRaw);
-        if (Number.isNaN(mins) || mins < 0) {
-          setStatus("Introduce un número válido de minutos.", true);
+        if (!targetUserId || targetUserId === currentUser.id) return;
+
+        const rawMins = window.prompt(`¿Cuántos minutos silenciar a @${targetUsername}?`, "15");
+        if (rawMins === null) return;
+        const mins = Number(rawMins);
+        if (!Number.isFinite(mins) || mins <= 0) {
+          setStatus("Introduce un número de minutos válido.", true);
           return;
         }
 
+        const mutedUntilIso = new Date(Date.now() + mins * 60 * 1000).toISOString();
         try {
-          const mutedUntil = mins === 0 ? null : new Date(Date.now() + mins * 60000).toISOString();
           const { error } = await sb
             .from("profiles")
-            .update({ muted_until: mutedUntil })
+            .update({ muted_until: mutedUntilIso })
             .eq("id", targetUserId);
           if (error) throw new Error(error.message);
-          setStatus(mins === 0 ? `Silencio quitado a @${targetUsername}.` : `@${targetUsername} silenciado ${mins} min.`);
+          setStatus(`@${targetUsername} silenciado por ${mins} min.`);
         } catch (err) {
           setStatus(err?.message || "No se pudo silenciar al usuario.", true);
         }
@@ -848,33 +851,37 @@
       if (action === "ban" && isAdmin) {
         const targetUserId = btn.dataset.userId;
         const targetUsername = btn.dataset.username || "usuario";
-        const reason = window.prompt(`Motivo del baneo de cuenta de @${targetUsername}:`, "Incumplimiento de normas");
-        if (reason === null) return;
+        if (!targetUserId || targetUserId === currentUser.id) return;
+
+        const ok = window.confirm(`¿Banear permanentemente la cuenta de @${targetUsername}?`);
+        if (!ok) return;
 
         try {
           const { error } = await sb
             .from("profiles")
-            .update({ is_banned: true, banned_reason: reason.trim() || "Baneado por administración" })
+            .update({ is_banned: true })
             .eq("id", targetUserId);
           if (error) throw new Error(error.message);
-          setStatus(`Cuenta de @${targetUsername} bloqueada/baneada.`);
+          setStatus(`Cuenta de @${targetUsername} baneada.`);
         } catch (err) {
-          setStatus(err?.message || "No se pudo banear la cuenta.", true);
+          setStatus(err?.message || "No se pudo banear al usuario.", true);
         }
       }
 
       if (action === "block") {
         const targetUserId = btn.dataset.userId;
-        const targetUsername = btn.dataset.username || "este usuario";
-        const ok = window.confirm(`¿Seguro que quieres bloquear a @${targetUsername}? Ya no verás sus mensajes.`);
+        const targetUsername = btn.dataset.username || "usuario";
+        if (!targetUserId || targetUserId === currentUser.id) return;
+
+        const ok = window.confirm(`¿Bloquear a @${targetUsername}? No verás sus mensajes.`);
         if (!ok) return;
 
         try {
           await blockUser({ blockerId: currentUser.id, blockedId: targetUserId });
           blockedIds.add(targetUserId);
           messagesEl
-            .querySelectorAll(`.chat-msg[data-sender-id="${CSS.escape(targetUserId)}"]`)
-            .forEach((el) => el.remove());
+            ?.querySelectorAll(`.chat-msg[data-sender-id="${CSS.escape(targetUserId)}"]`)
+            .forEach((node) => node.remove());
           setStatus(`Has bloqueado a @${targetUsername}.`);
         } catch (err) {
           setStatus(err?.message || "No se pudo bloquear al usuario.", true);
@@ -883,68 +890,104 @@
 
       if (action === "report") {
         const targetUserId = btn.dataset.userId;
-        const targetUsername = btn.dataset.username || "este usuario";
-        const reason = window.prompt(`¿Por qué denuncias a @${targetUsername}? (mínimo 3 caracteres)`);
-        if (!reason) return;
+        const targetUsername = btn.dataset.username || "usuario";
+        const messageId = btn.dataset.messageId || null;
+        if (!targetUserId || targetUserId === currentUser.id) return;
+
+        const reason = window.prompt(`Motivo de la denuncia contra @${targetUsername}:`);
+        if (!reason || !reason.trim()) return;
 
         try {
           await reportUser({
             reporterId: currentUser.id,
             reportedUserId: targetUserId,
-            messageId: btn.dataset.messageId || null,
-            reason
+            messageId,
+            reason: reason.trim()
           });
-          setStatus(`Denuncia enviada contra @${targetUsername}. Gracias por avisar.`);
+          setStatus(`Denuncia enviada contra @${targetUsername}.`);
         } catch (err) {
           setStatus(err?.message || "No se pudo enviar la denuncia.", true);
         }
       }
     });
 
-    formEl?.addEventListener("submit", async (event) => {
-      event.preventDefault();
+    formEl?.addEventListener("submit", async (e) => {
+      e.preventDefault();
       if (!currentUser) {
-        setStatus("Inicia sesión primero para escribir en la sala.", true);
+        setStatus("Inicia sesión para enviar mensajes.", true);
         return;
       }
 
-      const text = inputEl?.value || "";
-      if (!text.trim() && !pendingChatImageUrl) return;
+      const freshProfile = await loadCurrentProfile(currentUser);
+      if (freshProfile?.is_banned) {
+        setStatus("Tu cuenta está baneada.", true);
+        await signOutUser();
+        return;
+      }
+      if (freshProfile?.muted_until && new Date(freshProfile.muted_until).getTime() > Date.now()) {
+        const untilText = new Date(freshProfile.muted_until).toLocaleTimeString("es-ES", {
+          hour: "2-digit",
+          minute: "2-digit"
+        });
+        setStatus(`Estás silenciado hasta las ${untilText}.`, true);
+        return;
+      }
+
+      const rawText = inputEl?.value?.trim() || "";
+      const finalContent = rawText || (pendingChatImageUrl ? "[Foto]" : "");
+      if (!finalContent && !pendingChatImageUrl) return;
+
+      const replySnippetToSend = activeReplyTarget ? activeReplyTarget.snippet : null;
+      const imageUrlToSend = pendingChatImageUrl;
 
       try {
-        setStatus("Enviando mensaje...");
-        await sendMessage({
-          room: currentRoomSlug,
+        setStatus("Enviando...");
+        const created = await sendMessage({
+          roomSlug: currentRoomSlug,
           senderId: currentUser.id,
-          content: text,
-          imageUrl: pendingChatImageUrl,
-          replyToId: activeReplyTarget?.id || null,
-          replyPreview: activeReplyTarget?.snippet || null
+          content: finalContent,
+          imageUrl: imageUrlToSend,
+          replyPreview: replySnippetToSend
         });
+        renderMessage(created);
         if (inputEl) inputEl.value = "";
         pendingChatImageUrl = null;
         setReplyTarget(null);
         setStatus("");
       } catch (err) {
-        setStatus(err?.message || "Error al enviar el mensaje.", true);
+        setStatus(err?.message || "No se pudo enviar el mensaje.", true);
       }
     });
 
     logoutBtn?.addEventListener("click", async () => {
       try {
-        if (unsubscribeRoom) unsubscribeRoom();
+        if (unsubscribeRoom) {
+          unsubscribeRoom();
+          unsubscribeRoom = null;
+        }
+        chatInitialized = false;
+        currentProfile = null;
+        isAdmin = false;
+        pendingChatImageUrl = null;
+        openEmojiPickerMsgId = null;
+        setReplyTarget(null);
         await signOutUser();
-        window.location.reload();
+        setStatus("Sesión cerrada.");
       } catch (err) {
         setStatus(err?.message || "No se pudo cerrar sesión.", true);
       }
     });
 
-    const { data: sessionData } = await sb.auth.getSession();
-    await initChatForUser(sessionData?.session?.user || null);
+    const { data: authListener } = sb.auth.onAuthStateChange((_event, session) => {
+      initChatForUser(session?.user || null);
+    });
 
-    sb.auth.onAuthStateChange(async (_event, session) => {
-      await initChatForUser(session?.user || null);
+    const { data: initialSessionData } = await sb.auth.getSession();
+    await initChatForUser(initialSessionData?.session?.user || null);
+
+    window.addEventListener("beforeunload", () => {
+      if (unsubscribeRoom) unsubscribeRoom();
+      authListener?.subscription?.unsubscribe();
     });
   </script>
 </body>
